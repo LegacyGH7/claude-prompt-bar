@@ -2,12 +2,13 @@ import type { ClientModule } from 'claude-code'
 
 // In cells of the app's code font, about 7 by 16 pixels: a dot is 3 pixels each way.
 const DOT = { width: 0.42, height: 0.1875, gap: 0.28 }
-// The button itself. Its region is a little wider: the app cuts at the region's edge, which would shave the right outline.
+// The button itself. Its region is a little wider: the app cuts at the region's edge, which would shave the right side of its patch.
 export const BUTTON = 7.5
 
 type State = { isOver: boolean; isDown: boolean }
 
-// The Side chat button beside the bar: a bubble and two words. This spot takes boxes and letters only, no pictures.
+// The Side chat button beside the bar: a bubble and two words, with no box of its own. A soft patch shows under
+// the pointer, and a press lands anywhere on the button, seen or not. This spot takes boxes and letters only, no pictures.
 // The app pads every outlined box by itself, which leaves the words no room: each one here says padding 0.
 const Side: ClientModule<null, State> = (_, surface) => {
   const { Box, Text } = surface.elements
@@ -23,7 +24,11 @@ const Side: ClientModule<null, State> = (_, surface) => {
       if (isInside) surface.post('press')
     }
   })
-  const ink = now.isOver ? '#ffffff' : '#e4e4e4'
+  // The theme's own colors, so it reads on a light page as on a dark one.
+  const ink = 'text'
+  // The patch under the pointer. An outline of its own color rounds its corners. The button's size is fixed
+  // and its marks are centered, so nothing moves as the patch comes and goes.
+  const patch = now.isOver ? { borderStyle: 'round', borderColor: 'promptBorder', backgroundColor: 'promptBorder' } : {}
 
   return (
     <Box
@@ -34,9 +39,7 @@ const Side: ClientModule<null, State> = (_, surface) => {
       justifyContent="center"
       padding={0}
       overflow="hidden"
-      borderStyle="round"
-      borderColor={now.isOver ? '#a6a6a6' : '#6a6a6a'}
-      backgroundColor={now.isDown ? '#454545' : '#252525'}
+      {...patch}
     >
       <Box
         width={2.94}

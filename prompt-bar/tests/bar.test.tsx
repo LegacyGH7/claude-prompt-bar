@@ -391,15 +391,26 @@ test('Side chat hangs level with the bar, and stays away where there is no room'
   expect(await tight?.find({ type: 'Client' })).toBeUndefined()
 })
 
-test('no outlined box of Side chat is left with the padding the app adds, which breaks its words', async ($, on) => {
+test('Side chat has no box of its own, shows a patch under the pointer, and no outlined box in it is left with the padding the app adds', async ($, on) => {
   mock.clock(on)
   world(on)
   const ui = await $.ui.mount({ ...BESIDE, surface: 'desktop' })
-  const outlined = (await ui.findAll({ type: 'Box', in: 'side' })).filter((one: any) => one.props?.borderStyle !== undefined)
-  expect(outlined.length).toBe(5)
-  expect(outlined.filter((one: any) => one.props.padding !== 0)).toEqual([])
+  const boxes = async () => (await ui.findAll({ type: 'Box', in: 'side' })) as any[]
+  const outlined = async () => (await boxes()).filter(one => one.props?.borderStyle !== undefined)
+  // At rest the button has no box of its own: only the bubble and its three dots are outlined.
+  expect((await outlined()).length).toBe(4)
+  expect((await boxes())[0].props.backgroundColor).toBeUndefined()
+  expect((await outlined()).filter(one => one.props.padding !== 0)).toEqual([])
   const region = (await ui.find({ type: 'Client' })) as any
-  expect((outlined[0] as any).props.width).toBeLessThan(region.props.width)
+  expect((await boxes())[0].props.width).toBeLessThan(region.props.width)
+  // Under the pointer a soft patch shows, in the theme's color, and the button keeps its size.
+  await ui.pointer({ type: 'enter', x: 2, y: 1 })
+  expect((await outlined()).length).toBe(5)
+  expect((await boxes())[0].props.backgroundColor).toBe('promptBorder')
+  expect((await outlined()).filter(one => one.props.padding !== 0)).toEqual([])
+  expect((await boxes())[0].props.width).toBeLessThan(region.props.width)
+  await ui.pointer({ type: 'leave', x: 30, y: 1 })
+  expect((await boxes())[0].props.backgroundColor).toBeUndefined()
   await ui.unmount()
 })
 

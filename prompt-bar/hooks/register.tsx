@@ -368,7 +368,6 @@ export const register: Register = (on, options) => {
               {isWarm ? `warm ${Math.ceil(left / 60_000)}m` : 'cold'}{word('cache')}
             </Text>
           </Box>
-          {!isTight && !isTiny && divider(2)}
         </Box>
         <Box flexGrow={1} flexShrink={isOneLine ? 0 : 1} minWidth={0} flexDirection="row" flexWrap={wrap} justifyContent="flex-end" alignItems="center" gap={isTerminal ? 2 : 'sm'}>
           {updater}
