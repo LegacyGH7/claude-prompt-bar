@@ -2,7 +2,9 @@
 
 ![A messy prompt is typed and Fix Text turns it into a clean list. Undo brings the words back. Model/Effort opens a panel: resting on Opus shows its versions and 4.6 is picked, a reasoning level is set, and the bar is switched to Light and back to Dark](images/demo.gif)
 
-[Watch it with sound (33 seconds)](images/demo.mp4)
+With sound, 33 seconds:
+
+https://github.com/user-attachments/assets/8256c224-70a3-4ea4-a409-550b1ecfbba1
 
 The video shows the bar in the desktop app with the `frame` option off. With the frame on, which is how it installs, the same buttons sit in a framed bar, and the model and reasoning level are set in the plugin's options.
 
