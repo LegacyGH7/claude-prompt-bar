@@ -326,7 +326,12 @@ function round(n: number) {
 /** What a ring is called where its whole name has no room: "context" is "ctx". A name of two letters is its own. */
 export const brief = (name: string) => (name.length < 3 ? name : name === 'context' ? 'ctx' : '')
 
-function place(props: FloatProps, hasWords: boolean, isShort: boolean, hasCache = true, isNamed = false, hasBrief = true) {
+// What goes as a narrow window takes the last of the room, one more thing at each step: the chooser's mark, an Undo
+// with nothing to undo, the update, the rings from the right, and Fix Text. Master prompt is never among them.
+const LEAN = { chooser: 1, undo: 2, update: 3, rings: 4, fix: 7 }
+const MOST_LEAN = LEAN.fix
+
+function place(props: FloatProps, hasWords: boolean, isShort: boolean, hasCache = true, isNamed = false, hasBrief = true, lean = 0) {
   const pieces: Piece[] = []
   let x = BLEED
   const put = (piece: Loose, gap: number) => {
@@ -349,7 +354,8 @@ function place(props: FloatProps, hasWords: boolean, isShort: boolean, hasCache 
 
     return { pieces, isFitting: true }
   }
-  props.gauges.forEach((gauge, i) => {
+  const gauges = props.gauges.slice(0, Math.max(0, props.gauges.length - Math.max(0, lean - LEAN.rings + 1)))
+  gauges.forEach((gauge, i) => {
     if (i > 0) put({ kind: 'divider', width: 0.3 }, GAP)
     // Every ring keeps a name: "ctx", "5h" and "7d". Without one a ring is an unnamed number.
     const name = hasWords ? gauge.name : hasBrief || gauge.name.length < 3 ? brief(gauge.name) : ''
@@ -361,18 +367,20 @@ function place(props: FloatProps, hasWords: boolean, isShort: boolean, hasCache 
     const word = hasWords ? ' cache' : ''
       // A cell to spare: the app's letters come out a hair wider than a cell, which cut the last word short.
     put({ kind: 'cache', width: Math.max(HEAT, props.cache.label.length + word.length + 1), label: props.cache.label, word }, 0)
-  } else x -= GAP
+  } else if (gauges.length > 0) x -= GAP
   const leftEnd = x
 
   const right: [Loose, number][] = []
   const one = notice()
-  if (one !== undefined) right.push([one, 1.1])
+  if (one !== undefined && lean < LEAN.update) right.push([one, 1.1])
   // The chooser says what it sets while there is room, and is a small mark otherwise.
   const chosen = isNamed ? 'Model/Effort' : '≡'
-  right.push([{ kind: 'chooser', id: 'chooser', width: chosen.length + 2, label: chosen }, 0.8])
-  right.push([{ kind: 'undo', id: 'undo-fix', width: 3.2, isLit: props.lit === 'fix' }, 0.6])
-  right.push([{ kind: 'button', id: 'fix', width: said(props.fix).length + 3, label: said(props.fix) }, 1.1])
-  right.push([{ kind: 'undo', id: 'undo-master', width: 3.2, isLit: props.lit === 'master' }, 0.6])
+  // Open, it stays at any width: its mark is what shuts the panel.
+  if (lean < LEAN.chooser || props.chooser.isOpen) right.push([{ kind: 'chooser', id: 'chooser', width: chosen.length + 2, label: chosen }, 0.8])
+  const hasUndo = (job: 'fix' | 'master') => lean < LEAN.undo || props.lit === job
+  if (hasUndo('fix')) right.push([{ kind: 'undo', id: 'undo-fix', width: 3.2, isLit: props.lit === 'fix' }, 0.6])
+  if (lean < LEAN.fix) right.push([{ kind: 'button', id: 'fix', width: said(props.fix).length + 3, label: said(props.fix) }, 1.1])
+  if (hasUndo('master')) right.push([{ kind: 'undo', id: 'undo-master', width: 3.2, isLit: props.lit === 'master' }, 0.6])
   right.push([{ kind: 'button', id: 'master', width: said(props.master).length + 3, label: said(props.master) }, 0])
   const wide = right.reduce((sum, [piece, gap]) => sum + piece.width + gap, 0)
   // The buttons stand at the right edge, and never on the gauges.
@@ -385,7 +393,7 @@ function place(props: FloatProps, hasWords: boolean, isShort: boolean, hasCache 
 /**
  * The bar's pieces from left to right: a number to each ring, "ctx", "5h" and "7d" beside theirs, and the time left
  * under the cache line. As it narrows it gives up the chooser's words, then the long labels, then "ctx", then the
- * cache line; narrower still, its right end is cut.
+ * cache line; narrower still, it drops whole pieces (see LEAN) and keeps Master prompt to the last.
  */
 export function layout(props: FloatProps) {
   const tries = [
@@ -393,13 +401,14 @@ export function layout(props: FloatProps) {
     () => place(props, false, false),
     () => place(props, false, true),
     () => place(props, false, true, true, false, false),
+    ...Array.from({ length: MOST_LEAN + 1 }, (_, lean) => () => place(props, false, true, false, false, false, lean)),
   ]
   for (const one of tries) {
     const placed = one()
     if (placed.isFitting) return placed.pieces
   }
 
-  return place(props, false, true, false, false, false).pieces
+  return place(props, false, true, false, false, false, MOST_LEAN).pieces
 }
 
 /** Which piece a press at this cell lands on. The fold arrow takes the bar's whole height, a button its own rows. */

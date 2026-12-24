@@ -788,6 +788,25 @@ describe('the floating bar lays itself out in cells', () => {
     expect(cache.width).toBeGreaterThan(`${cache.label}${cache.word}`.length)
   })
 
+  test('in a narrow window whole pieces go, Master prompt last of all, and nothing is cut', () => {
+    const busy = { long: 'Mastering…', short: 'Working…' }
+    const update = { long: '↑ Update to 0.9.2', short: '↑ Update', isNote: false }
+    for (const over of [{}, { update }, { lit: 'master' }, { lit: 'fix', update }, { master: busy }]) {
+      for (let columns = 130; columns >= 24; columns -= 1) {
+        const pieces = layout(props(columns, over))
+        expect(pieces.some((one: any) => one.id === 'master')).toBe(true)
+        expect(end(pieces)).toBeLessThanOrEqual(columns)
+        pieces.forEach((one, i) => i > 0 && expect(one.x).toBeGreaterThanOrEqual(pieces[i - 1]!.x + pieces[i - 1]!.width))
+      }
+    }
+    const ids = (columns: number, over = {}) => layout(props(columns, over)).map((one: any) => one.id ?? one.kind)
+    // An Undo that can act stays when the idle one goes, and an open chooser keeps the mark that shuts it.
+    expect(ids(45, { lit: 'master' })).toContain('undo-master')
+    expect(ids(45, { lit: 'master' })).not.toContain('undo-fix')
+    expect(ids(45)).not.toContain('chooser')
+    expect(ids(45, { chooser: { ...props(45).chooser, isOpen: true } })).toContain('chooser')
+  })
+
   test('a press lands on a button only in its own rows, and on nothing between the pieces', () => {
     const pieces = layout(props(110))
     const fix = pieces.find((one: any) => one.id === 'fix')!
