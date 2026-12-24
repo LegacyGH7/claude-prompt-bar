@@ -42,6 +42,7 @@ It fixes what you wrote and doesn't add requests of its own.
 | 5h and 7d | how much of your usage limits you've used |
 | cache | minutes left before the prompt cache goes cold |
 | Master prompt | rewrites your draft into a deeper prompt; its model and reasoning level are options |
+| Model/Effort | desktop app, with the `frame` option off: picks the model and reasoning level of each button. Rest the pointer on a model for its exact versions; levels a model doesn't take are faint |
 | Undo arrows | put your old text back |
 | ▾ / ▸ | folds the bar away and brings it back |
 | ↑ Update | shows when there's a new version; one click installs it |
