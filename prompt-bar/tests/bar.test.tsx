@@ -415,7 +415,7 @@ const at = async ($: any, surface: string, bodyColumns: number) => {
 }
 
 for (const [surface, wide, middle, narrow] of [
-  ['desktop', 90, 70, 50],
+  ['desktop', 100, 94, 60],
   ['vscode', 110, 95, 45],
   ['mobile', 110, 95, 45],
 ] as const) {
@@ -434,10 +434,24 @@ for (const [surface, wide, middle, narrow] of [
     const small = await at($, surface, narrow)
     expect(small.labels).toContain('Fix')
     expect(small.labels).toContain('Master')
-    expect(small.drawn).toContain('"width":76')
-    for (const one of [big, some, small]) expect(one.drawn).not.toContain('truncate')
+    if (surface !== 'desktop') expect(small.drawn).toContain('"width":76')
+    if (surface !== 'desktop') for (const one of [big, some, small]) expect(one.drawn).not.toContain('truncate')
   })
 }
+
+// The app's bar must not grow a second line: in 0.5.0 it did at most widths, and jumped as the numbers changed.
+test('desktop keeps one line and one height from 71 columns up, whatever it is doing', async ($, on) => {
+  mock.clock(on)
+  world(on)
+  for (const columns of [71, 75, 76, 91, 92, 97, 98, 120]) {
+    const { drawn, labels } = await at($, 'desktop', columns)
+    expect(drawn).not.toContain('"flexWrap":"wrap"')
+    expect(drawn).toContain('"height":2,')
+    expect(labels).toContain(columns < 92 ? 'Master' : 'Master prompt')
+    expect(drawn.includes('cache heat')).toBe(columns >= 76)
+  }
+  expect((await at($, 'desktop', 70)).drawn).toContain('"flexWrap":"wrap"')
+})
 
 for (const surface of ['vscode', 'mobile'] as const) {
   // These draw a picture button as its name in letters, which is what crowded the bar.
@@ -498,10 +512,11 @@ for (const surface of SURFACES) {
     const keys = async () => ((await ui.findAll({ type: 'Button' })) as any[]).map(one => one.key)
     const open = await keys()
     expect(open[0]).toBe('fold')
-    expect((await ui.find({ key: 'fold' }))?.text).toContain('▾')
+    const arrow = async () => JSON.stringify(await ui.find({ key: 'fold' }))
+    expect(await arrow()).toContain(surface === 'desktop' ? 'Fold the bar' : '▾')
     await ui.press({ key: 'fold' })
     expect(await keys()).toEqual(['fold'])
-    expect((await ui.find({ key: 'fold' }))?.text).toContain('▸')
+    expect(await arrow()).toContain(surface === 'desktop' ? 'Show the bar' : '▸')
     expect(await ui.find({ type: 'Text', text: /context/ })).toBe(undefined)
     await ui.press({ key: 'fold' })
     expect(await keys()).toEqual(open)

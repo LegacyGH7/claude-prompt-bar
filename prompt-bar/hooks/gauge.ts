@@ -72,6 +72,12 @@ export function line(part: number): string {
 export const DIVIDER =
   '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="26" viewBox="0 0 2 26"><rect width="2" height="26" rx="1" fill="#8a8a8a" fill-opacity="0.6"/></svg>'
 
+// The fold arrow in the app: a letter there gets a whole button's padding and changes width as it turns, a picture does not.
+export const FOLD_WIDTH = 10
+export const FOLD_HEIGHT = 20
+export const chevron = (isShut: boolean) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="20" viewBox="0 0 10 20"><path d="${isShut ? 'M3 6 7 10 3 14' : 'M1 8 5 12 9 8'}" fill="none" stroke="#a6a6a6" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+
 // Undo, a square of its own beside the button it belongs to: white while there is something to take back, asleep otherwise.
 export const UNDO_SIZE = 28
 export const undoSquare = (isLit: boolean) => {

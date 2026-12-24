@@ -1,22 +1,25 @@
 import type { EngineInterface, ModelEffort, Register, RenderSurface } from 'claude-code'
 
 import { askFix, FIX_SYSTEM, grew, lost } from './fix'
-import { cell, CELLS, CONTEXT, DIVIDER, level, LIMIT, line, LINE_HEIGHT, LINE_WIDTH, type Marks, ring, share, UNDO_SIZE, undoSquare } from './gauge'
+import { cell, CELLS, chevron, CONTEXT, DIVIDER, FOLD_HEIGHT, FOLD_WIDTH, level, LIMIT, line, LINE_HEIGHT, LINE_WIDTH, type Marks, ring, share, UNDO_SIZE, undoSquare } from './gauge'
 import { ask, clean, parts, SYSTEM } from './master'
 import { apply, check, load } from './update'
 
 const TICK_MS = 15_000
 const CHECK_AFTER_MS = 3_000 // looking for a release waits until the session is up
-const UPDATE_COLUMNS = 17 // what the Update button takes of the line
+const UPDATE_COLUMNS = { long: 20, short: 13 } // what the Update button takes of the line
 // Columns of the bar under which it gives something up: first the words "context" and "cache", then the long
-// button labels and a third of the cache line. What still does not fit wraps to another line: nothing is cut.
+// button labels and a third of the cache line. The desktop app's bar keeps one line and one height all the way:
+// it then gives up the dividers and the cache line too, and only under `one` do the buttons take a line of their own.
+// Its numbers are measured with the app's own font and styles, with every gauge at 100%.
+// On the other surfaces what still does not fit wraps to another line: nothing is cut.
 // VS Code and the phones count columns of a proportional font, so their numbers are their own: measured
 // with VS Code's styles, one line takes 98 columns with every word, 91 without the two, 74 with short labels.
 const FIT = {
-  terminal: { words: 84, labels: 0 },
-  desktop: { words: 86, labels: 62 },
-  vscode: { words: 99, labels: 91 },
-  mobile: { words: 99, labels: 91 },
+  terminal: { words: 84, labels: 0, lines: 0, one: 0 },
+  desktop: { words: 98, labels: 92, lines: 76, one: 71 },
+  vscode: { words: 99, labels: 91, lines: 0, one: 0 },
+  mobile: { words: 99, labels: 91, lines: 0, one: 0 },
 } as const
 
 // The side chat button, in cells of the app's code font (16 pixels to a row): the bar is 68 pixels tall.
@@ -32,6 +35,7 @@ type Job = 'fix' | 'master'
 const NAME = { fix: 'Fix Text', master: 'Master prompt' } as const
 const SHORT = { fix: 'Fix', master: 'Master' } as const
 const BUSY = { fix: 'Fixing…', master: 'Rewriting…' } as const
+const SHORT_BUSY = { fix: 'Fix…', master: 'Master…' } as const
 
 let working: Job | undefined
 let replaced: { job: Job; draft: string }[] = [] // the drafts that rewrites took the place of, newest last
@@ -240,10 +244,15 @@ export const register: Register = (on, options) => {
     const minutes = promptCache?.ttl === '5m' ? 5 : 60
     const part = share(left / 60_000, minutes)
     const isTerminal = e.surface === 'terminal'
-    const room = e.props.bodyColumns - (latest === undefined ? 0 : UPDATE_COLUMNS)
+    const isDesktop = e.surface === 'desktop'
+    const { labels } = FIT[e.surface]
+    const roomy = e.props.bodyColumns - (latest === undefined ? 0 : UPDATE_COLUMNS.long)
+    const room = latest === undefined || roomy >= labels ? roomy : Math.min(labels - 1, e.props.bodyColumns - UPDATE_COLUMNS.short)
     const isRoomy = room >= FIT[e.surface].words
-    const isTight = room < FIT[e.surface].labels
-    const isTiny = e.props.bodyColumns < 40 // the gauges themselves wrap here, and a divider would be left hanging
+    const isTight = room < labels
+    const isBare = room < FIT[e.surface].lines
+    const isOneLine = isDesktop && room >= FIT.desktop.one
+    const isTiny = isBare || e.props.bodyColumns < 40 // the gauges themselves wrap here, and a divider would be left hanging
     const { Box, Button, Text } = $.ui.resolve(e)
     const picture = (percent: number | undefined, name: string, at: Marks) => {
       if (e.surface === 'terminal') {
@@ -273,7 +282,7 @@ export const register: Register = (on, options) => {
         )
       }
       const { Svg } = $.ui.resolve(e)
-      const [width, height] = isTight ? [LINE_WIDTH * 2 / 3, LINE_HEIGHT * 2 / 3] : [LINE_WIDTH, LINE_HEIGHT]
+      const [width, height] = isTight ? [LINE_WIDTH * 2 / 3, LINE_HEIGHT] : [LINE_WIDTH, LINE_HEIGHT]
 
       return <Svg source={line(part)} alt={`cache heat: ${Math.ceil(part * minutes)} of ${minutes} minutes left`} width={Math.round(width)} height={Math.round(height)} />
     }
@@ -296,26 +305,29 @@ export const register: Register = (on, options) => {
     }
     // "5h" and "7d" stay at any width: without them the rings are unnamed numbers.
     const word = (name: string) => (isRoomy || name.length < 3 ? <Text dimColor> {name}</Text> : '')
-    const labelOf = (job: Job) => (working === job ? BUSY[job] : (isTight ? SHORT : NAME)[job])
+    const labelOf = (job: Job) => (working === job ? (isTight ? SHORT_BUSY : BUSY)[job] : (isTight ? SHORT : NAME)[job])
     // VS Code and the phones fill every button: there the lesser ones are outlined, so one stands out.
     const isFilled = e.surface === 'vscode' || e.surface === 'mobile'
     const between = isTerminal ? 1 : 1.1
     const bottom = isTerminal ? 'flex-end' : 'center'
 
     // The arrow at the side folds the bar down to itself, and back. It is remembered.
-    const fold = (
-      <Button
-        key="fold"
-        plain
-        dimColor
-        label={isShut ? '▸' : '▾'}
-        hotkey={hotkey('c')}
-        onPress={async () => {
-          await $.store.set('shut', !isShut)
-          $.ui.invalidate('ui.render')
-        }}
-      />
-    )
+    const turn = async () => {
+      await $.store.set('shut', !isShut)
+      $.ui.invalidate('ui.render')
+    }
+    const foldOf = () => {
+      if (!isDesktop) return <Button key="fold" plain dimColor label={isShut ? '▸' : '▾'} hotkey={hotkey('c')} onPress={turn} />
+      const { Svg } = $.ui.resolve(e)
+      const name = isShut ? 'Show the bar' : 'Fold the bar'
+
+      return (
+        <Button key="fold" plain label={name} onPress={turn}>
+          <Svg source={chevron(isShut)} alt={name} width={FOLD_WIDTH} height={FOLD_HEIGHT} />
+        </Button>
+      )
+    }
+    const fold = foldOf()
     // Once installed it stays as a note: a toast is gone in seconds, and not every surface shows one.
     const updater = latest !== undefined && (
       isInstalled
@@ -331,30 +343,34 @@ export const register: Register = (on, options) => {
       )
     }
 
-    // Each group wraps as whole pieces, so a narrow bar grows a line instead of cutting words.
+    // Each group wraps as whole pieces, so a narrow bar grows a line instead of cutting words. The desktop app's
+    // bar does not grow: should its font come out wider than measured, the gauges' words shorten by themselves.
+    const wrap = isOneLine ? 'nowrap' : 'wrap'
+    const cut = isOneLine ? 'truncate-end' : undefined
+
     return (
-      <Box width="100%" flexDirection="row" flexWrap="wrap" alignItems={bottom} gap={isTerminal ? 2 : 'sm'} rowGap={isTerminal ? 0 : 0.25}>
-        <Box flexDirection="row" flexWrap="wrap" flexShrink={1} minWidth={0} alignItems={bottom} columnGap={between}>
+      <Box width="100%" flexDirection="row" flexWrap={wrap} alignItems={bottom} gap={isTerminal ? 2 : 'sm'} rowGap={isTerminal ? 0 : 0.25}>
+        <Box flexDirection="row" flexWrap={wrap} flexShrink={1} minWidth={0} height={isOneLine ? 2 : undefined} width={isDesktop && !isOneLine ? '100%' : undefined} alignItems={bottom} columnGap={between}>
           {fold}
           {rings.map(({ name, percent, at }, i) => [
             i > 0 && !isTiny && divider(1),
-            <Box key={name} flexDirection="row" flexWrap="nowrap" flexShrink={0} alignItems="center" gap={isTerminal ? 1 : 'xs'}>
+            <Box key={name} flexDirection="row" flexWrap="nowrap" flexShrink={isOneLine ? 1 : 0} minWidth={isOneLine ? 0 : undefined} alignItems="center" gap={isTerminal ? 1 : 'xs'}>
               {picture(percent, name, at)}
-              <Text tabular>
+              <Text tabular wrap={cut}>
                 {shown(percent)}{word(name)}
               </Text>
             </Box>,
           ])}
           {!isTiny && divider(2)}
           <Box flexDirection="column" flexShrink={0} alignItems="center" gap={isTerminal ? 0 : 'xs'}>
-            {heatLine()}
-            <Text tabular>
+            {!isBare && heatLine()}
+            <Text tabular wrap={cut}>
               {isWarm ? `warm ${Math.ceil(left / 60_000)}m` : 'cold'}{word('cache')}
             </Text>
           </Box>
           {!isTight && !isTiny && divider(2)}
         </Box>
-        <Box flexGrow={1} flexShrink={1} minWidth={0} flexDirection="row" flexWrap="wrap" justifyContent="flex-end" alignItems="center" gap={isTerminal ? 2 : 'sm'}>
+        <Box flexGrow={1} flexShrink={isOneLine ? 0 : 1} minWidth={0} flexDirection="row" flexWrap={wrap} justifyContent="flex-end" alignItems="center" gap={isTerminal ? 2 : 'sm'}>
           {updater}
           <Box flexDirection="row" flexWrap="nowrap" alignItems="center" gap={isTerminal ? 1 : 0.75}>
             {undoOf('fix')}
