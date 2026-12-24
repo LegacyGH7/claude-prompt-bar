@@ -2,6 +2,7 @@ import type { EngineInterface, ModelEffort, Register, RenderSurface } from 'clau
 
 import { askFix, FIX_SYSTEM, grew, lost } from './fix'
 import { cell, CELLS, chevron, CONTEXT, DIVIDER, FOLD_HEIGHT, FOLD_WIDTH, level, LIMIT, line, LINE_HEIGHT, LINE_WIDTH, type Marks, ring, share, UNDO_SIZE, undoSquare } from './gauge'
+import { BLEED, type FloatProps, PAD, ROWS, START, WIDER } from './float'
 import { ask, clean, parts, SYSTEM } from './master'
 import { apply, check, load } from './update'
 
@@ -43,6 +44,7 @@ let ticking: { cancel: () => void } | undefined
 let latest: string | undefined // the released version that is ahead of this copy
 let updating = false
 let isInstalled = false // the update is on disk, and this session cannot reload it
+let bandColumns: number | undefined // the width the app gives the bar's row: the message box's, less the frame's padding
 
 async function keep($: EngineInterface, surface: RenderSurface, text: string, why: string) {
   // The rewrite is paid for: it is never thrown away.
@@ -174,10 +176,51 @@ async function update($: EngineInterface, surface: RenderSurface) {
   }
 }
 
+// The bar with no frame: what it shows and how wide it is. It stands on the message box's top edge, as wide as
+// the box, with Side chat at its right.
+async function floating($: EngineInterface, room: { maxColumns: number; floatColumns: number }) {
+  if (bandColumns === undefined) return undefined
+  const isShut = (await $.store.get('shut')) === true
+  const { context, rateLimits, promptCache } = await $.session.usage()
+  const now = await $.clock.now()
+  const used = (kind: string) => rateLimits.find(limit => limit.kind === kind)?.percentUsed
+  const gauge = (name: string, percent: number | undefined, at: Marks) => ({
+    name,
+    shown: shown(percent),
+    percent: percent ?? null,
+    at,
+    color: percent === undefined ? null : level(percent, at),
+  })
+  const left = promptCache?.expiresAt === undefined ? 0 : promptCache.expiresAt - now
+  const said = (job: Job) => ({ long: (working === job ? BUSY : NAME)[job], short: (working === job ? SHORT_BUSY : SHORT)[job] })
+  const hasSide = !isShut && room.maxColumns >= SIDE.columns + 1
+  const beside = hasSide ? SIDE.gap + SIDE.columns : 0
+  const wide = bandColumns * WIDER + PAD + BLEED
+  const last = replaced[replaced.length - 1]?.job
+  const props: FloatProps = {
+    columns: isShut ? BLEED + (latest === undefined ? 2.5 : 28) : wide,
+    isShut,
+    gauges: [gauge('context', context.percent, CONTEXT), gauge('5h', used('five_hour'), LIMIT), gauge('7d', used('seven_day'), LIMIT)],
+    cache: { label: left > 0 ? `cache ${Math.ceil(left / 60_000)}m` : 'cache cold', part: share(left / 60_000, promptCache?.ttl === '5m' ? 5 : 60) },
+    fix: said('fix'),
+    master: said('master'),
+    lit: working === undefined && last !== undefined ? last : null,
+    update: latest === undefined
+      ? null
+      : isInstalled
+        ? { long: `✓ ${latest} in a new chat`, short: '✓ new chat', isNote: true }
+        : { long: updating ? 'Updating…' : `↑ Update to ${latest}`, short: updating ? 'Updating…' : '↑ Update', isNote: false },
+  }
+
+  return { props, wide, beside, hasSide }
+}
+
 export const register: Register = (on, options) => {
   const setting = (value: unknown, or: string) => (typeof value === 'string' && value !== '' ? value : or)
   const model = setting(options.model, 'opus')
   const effort = setting(options.effort, 'medium') as ModelEffort
+  // With the frame off, the desktop app's bar leaves the row the app frames and floats above the message box.
+  const isFloating = options.frame === false
   on('session.start', ($, e, next) => {
     // Only the minutes move by themselves; this redraws the bar and asks no model.
     ticking?.cancel()
@@ -208,6 +251,26 @@ export const register: Register = (on, options) => {
 
   // Hung from the top edge of the bar, so it stays level with it when the prompt box grows.
   on('ui.render', { component: 'BesidePrompt' }, async ($, e, next) => {
+    if (e.surface === 'desktop' && isFloating) {
+      const bar = await floating($, e.props)
+      if (bar === undefined) return next(e)
+      const { Box, Client } = $.ui.resolve(e)
+      const { props, wide, beside, hasSide } = bar
+
+      // What floats from the cell counts from where the cell starts, a little right of the message box: the bar
+      // starts its own width to the left of the box's right edge, so its ends stand on the box's own.
+      const cells = (n: number) => Math.round(n * 100) / 100
+
+      return (
+        <Box width={0} height={0}>
+          <Box position="absolute" anchor="above" left={cells(-wide - START)} bottom={0} width={cells(wide + START + beside)} height={ROWS} flexDirection="row">
+            <Client key="bar" module="./bar.tsx" props={props} width={props.columns} height={ROWS} />
+            {hasSide && <Box width={cells(START + SIDE.gap)} />}
+            {hasSide && <Client key="side" module="./side.tsx" width={SIDE.columns} height={ROWS} />}
+          </Box>
+        </Box>
+      )
+    }
     if (e.surface !== 'desktop' || e.props.maxColumns < SIDE.columns + 1) return next(e)
     if ((await $.store.get('shut')) === true) return next(e) // Side chat folds away with the bar
     const { Box, Client } = $.ui.resolve(e)
@@ -222,6 +285,20 @@ export const register: Register = (on, options) => {
   })
 
   on('ui.message', async ($, e, next) => {
+    if (e.element === 'bar') {
+      // The floating bar presses its own buttons and says here which one.
+      const press = (e.data as { press?: string } | null)?.press
+      if (press === 'fold') {
+        await $.store.set('shut', (await $.store.get('shut')) !== true)
+        $.ui.invalidate('ui.render')
+      } else if (press === 'fix') await rewrite($, 'desktop', 'fix', 'sonnet', effort)
+      else if (press === 'master') await rewrite($, 'desktop', 'master', model, effort)
+      else if (press === 'undo-fix') await undo($, 'fix')
+      else if (press === 'undo-master') await undo($, 'master')
+      else if (press === 'update') await update($, 'desktop')
+
+      return {}
+    }
     if (e.element !== 'side') return next(e)
     await side($)
 
@@ -230,6 +307,15 @@ export const register: Register = (on, options) => {
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e)
+    if (e.surface === 'desktop' && isFloating) {
+      // No row here, so the app draws no frame: the bar floats instead, as wide as this row would have been.
+      if (bandColumns !== e.props.bodyColumns) {
+        bandColumns = e.props.bodyColumns
+        $.ui.invalidate('ui.render')
+      }
+
+      return next(e)
+    }
     const isShut = (await $.store.get('shut')) === true
     const { context, rateLimits, promptCache } = await $.session.usage()
     const now = await $.clock.now()

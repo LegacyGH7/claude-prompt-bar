@@ -1,6 +1,7 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
 
 import { grew, lost } from '../hooks/fix'
+import { BLEED, hit, layout, PAD, RING, ringRows, ROWS, START, WIDER } from '../hooks/float'
 import { cell, CONTEXT, GREEN, left, LIMIT, line, RED, ring, share, stretches, YELLOW } from '../hooks/gauge'
 import { ask, clean, parts } from '../hooks/master'
 
@@ -580,4 +581,179 @@ test('update checks can be turned off', { options: { updates: false } }, async (
   expect(await ui.find({ key: 'update' })).toBe(undefined)
   expect(w.asked.length).toBe(0)
   await ui.unmount()
+})
+
+// The frame switched off: the desktop app's bar leaves the framed row and floats above the message box.
+const FLOAT = { options: { frame: false } } as const
+const floated = async ($: any, surface = 'desktop') => {
+  // The row is asked first: it tells the bar how wide the message box is.
+  const band = await $.ui.mount({ ...BAND, surface }).catch(() => undefined)
+  const ui = await $.ui.mount({ ...BESIDE, surface: 'desktop' })
+  const bar = (await ui.find({ key: 'bar' })) as any
+
+  return { band, ui, bar, pieces: bar === undefined ? [] : layout(bar.props.props) }
+}
+const middle = (pieces: any[], id: string) => {
+  const piece = pieces.find(one => one.id === id)
+
+  return { x: piece.x + piece.width / 2, y: ROWS / 2 }
+}
+
+test('with the frame off the desktop bar draws no row and floats as wide as the message box, Side chat at its right', FLOAT, async ($, on) => {
+  mock.clock(on)
+  world(on)
+  const { band, ui, bar } = await floated($)
+  expect(await band?.find({ type: 'Text' })).toBeUndefined()
+  const drawn = JSON.stringify(await ui.findAll({ type: 'Box' }))
+  expect(drawn).toContain('"anchor":"above"')
+  // Its left end stands on the message box's own: the box's width, and the gap the spot beside it starts with.
+  const wide = 100 * WIDER + PAD + BLEED
+  expect(drawn).toContain(`"left":${-Math.round((wide + START) * 100) / 100},`)
+  expect(drawn).toContain('"bottom":0')
+  expect(bar.props.width).toBe(wide)
+  expect(bar.props.props.gauges.map((one: any) => `${one.shown} ${one.name}`)).toEqual(['12% context', '74% 5h', '95% 7d'])
+  expect(bar.props.props.gauges.map((one: any) => one.color)).toEqual([GREEN, YELLOW, RED])
+  expect(bar.props.props.cache.label).toBe('cache 53m')
+  expect(await ui.find({ key: 'side' })).not.toBeUndefined()
+  // This spot takes boxes and letters only.
+  expect(await ui.findAll({ type: 'Svg' })).toEqual([])
+  expect(await ui.findAll({ type: 'Button' })).toEqual([])
+  await ui.unmount()
+})
+
+test('the floating bar presses its own buttons: Fix Text, its Undo, and the fold arrow', FLOAT, async ($, on) => {
+  mock.clock(on)
+  const w = world(on, { draft: 'teh sky is blue', answer: () => ({ isAnswered: true, text: 'the sky is blue', usage: {} }) })
+  const { ui, pieces } = await floated($)
+  const press = async (id: string, from: any[] = pieces) => {
+    const at = middle(from, id)
+    await ui.pointer({ type: 'down', ...at, button: 'left', in: 'bar' })
+    await ui.pointer({ type: 'up', ...at, button: 'left', in: 'bar' })
+    await ui.advance(50)
+  }
+  await press('fix')
+  expect(w.calls.length).toBe(1)
+  expect(w.draft).toBe('the sky is blue')
+  const lit = ((await ui.find({ key: 'bar' })) as any).props.props.lit
+  expect(lit).toBe('fix')
+  await press('undo-fix')
+  expect(w.draft).toBe('teh sky is blue')
+  await press('fold')
+  const shut = (await ui.find({ key: 'bar' })) as any
+  expect(shut.props.props.isShut).toBe(true)
+  expect(await ui.find({ key: 'side' })).toBeUndefined()
+  await press('fold', layout(shut.props.props))
+  expect(((await ui.find({ key: 'bar' })) as any).props.props.isShut).toBe(false)
+  expect(await ui.find({ key: 'side' })).not.toBeUndefined()
+  await ui.unmount()
+})
+
+for (const surface of ['terminal', 'vscode', 'mobile'] as const) {
+  test(`${surface}: the frame setting is the desktop app's alone`, FLOAT, async ($, on) => {
+    mock.clock(on)
+    world(on)
+    const ui = await $.ui.mount({ ...BAND, surface })
+    expect(await ui.find({ type: 'Text', text: /5h/ })).not.toBeUndefined()
+    await ui.unmount()
+  })
+}
+
+describe('the floating bar lays itself out in cells', () => {
+  const props = (columns: number, over: Record<string, unknown> = {}) => ({
+    columns,
+    isShut: false,
+    gauges: [
+      { name: 'context', shown: '100%', percent: 100, at: CONTEXT, color: RED },
+      { name: '5h', shown: '100%', percent: 100, at: LIMIT, color: RED },
+      { name: '7d', shown: '100%', percent: 100, at: LIMIT, color: RED },
+    ],
+    cache: { label: 'warm 60m', part: 1 },
+    fix: { long: 'Fix Text', short: 'Fix' },
+    master: { long: 'Master prompt', short: 'Master' },
+    lit: null,
+    update: null,
+    ...over,
+  }) as any
+  const text = (pieces: any[]) => pieces.map(one => one.label ?? `${one.gauge?.shown ?? ''}${one.word ?? ''}`).join('|')
+  const end = (pieces: any[]) => Math.max(...pieces.map(one => one.x + one.width))
+
+  test('no piece stands on another, and none passes the right edge while there is room', () => {
+    for (const columns of [110, 102, 95, 83, 68]) {
+      const pieces = layout(props(columns))
+      pieces.forEach((one, i) => i > 0 && expect(one.x).toBeGreaterThanOrEqual(pieces[i - 1]!.x + pieces[i - 1]!.width))
+      expect(end(pieces)).toBeLessThanOrEqual(columns)
+    }
+  })
+
+  test('it gives up the long labels first, then the cache line, and keeps the three dividers', () => {
+    // A number to each ring, "5h" and "7d" beside theirs, and the time left under the cache line: no more words.
+    const plain = text(layout(props(110)))
+    expect(plain).toContain('|100%|')
+    expect(plain).not.toContain('context')
+    expect(plain).not.toContain('cache')
+    expect(plain).toContain('100% 5h')
+    expect(plain).toContain('warm 60m')
+    expect(plain).toContain('Master prompt')
+    expect(text(layout(props(83)))).toContain('|Master')
+    expect(text(layout(props(83)))).not.toContain('Master prompt')
+    for (const columns of [110, 95, 83]) expect(layout(props(columns)).filter(one => one.kind === 'divider').length).toBe(3)
+    // Narrower still, the cache line goes, and its divider with it.
+    expect(layout(props(68)).map(one => one.kind)).not.toContain('cache')
+    expect(layout(props(68)).filter(one => one.kind === 'divider').length).toBe(2)
+    // The cache piece has room for its whole label: "cache" was once cut to "cac…".
+    const cache = layout(props(110)).find(one => one.kind === 'cache') as any
+    expect(cache.width).toBeGreaterThan(`${cache.label}${cache.word}`.length)
+  })
+
+  test('a press lands on a button only in its own rows, and on nothing between the pieces', () => {
+    const pieces = layout(props(110))
+    const fix = pieces.find((one: any) => one.id === 'fix')!
+    expect(hit(pieces, fix.x + 1, ROWS / 2)).toBe('fix')
+    expect(hit(pieces, fix.x + 1, 0.2)).toBeUndefined()
+    expect(hit(pieces, fix.x - 0.2, ROWS / 2)).toBeUndefined()
+    expect(hit(pieces, BLEED + 0.8, 0.2)).toBe('fold')
+    expect(hit(pieces, BLEED - 0.5, 0.2)).toBeUndefined()
+    // The readings start at the far left, right after the arrow.
+    expect(pieces[1]!.kind).toBe('gauge')
+    expect(pieces[1]!.x).toBeLessThan(BLEED + 2.5)
+    expect(hit(pieces, 20, ROWS / 2)).toBeUndefined()
+  })
+
+  test('a ring is a gray track with the filled part going round from the top: green, then yellow, then red', () => {
+    const at = (rows: any[][], x: number, y: number) => {
+      let left = 0
+      for (const run of rows[y]!) {
+        if (x < left + run.pixels) return run.color
+        left += run.pixels
+      }
+    }
+    for (const percent of [null, 0, 12, 74, 100]) {
+      const rows = ringRows(percent, LIMIT)
+      expect(rows.length).toBe(RING)
+      for (const runs of rows) expect(runs.reduce((sum: number, run: any) => sum + run.pixels, 0)).toBe(RING)
+      // The middle and the corners are left clear, so the page shows there.
+      expect(at(rows, 8, 8)).toBe(null)
+      expect(at(rows, 0, 0)).toBe(null)
+    }
+    const empty = ringRows(0, LIMIT)
+    const track = at(empty, 13, 8)
+    expect(track).not.toBe(null)
+    expect(at(ringRows(null, LIMIT), 13, 8)).toBe(track)
+    // A quarter past the top is 25%, the bottom 50%, a quarter to 75%.
+    const some = ringRows(40, LIMIT)
+    expect(at(some, 13, 8)).toBe(GREEN)
+    expect(at(some, 8, 13)).toBe(track)
+    const most = ringRows(80, LIMIT)
+    expect(at(most, 13, 8)).toBe(GREEN)
+    expect(at(most, 2, 8)).toBe(YELLOW)
+    const full = ringRows(100, LIMIT)
+    expect(at(full, 5, 3)).toBe(RED)
+    expect(at(full, 2, 8)).toBe(YELLOW)
+  })
+
+  test('folded, only the arrow is left, with the update beside it', () => {
+    expect(layout(props(BLEED + 2.5, { isShut: true })).map(one => one.kind)).toEqual(['fold'])
+    const kinds = layout(props(30, { isShut: true, update: { long: '↑ Update to 0.6.0', short: '↑ Update', isNote: false } })).map(one => one.kind)
+    expect(kinds).toEqual(['fold', 'button'])
+  })
 })

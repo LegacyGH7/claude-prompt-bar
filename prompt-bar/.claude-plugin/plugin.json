@@ -1,6 +1,6 @@
 {
   "name": "prompt-bar",
-  "version": "0.5.2",
+  "version": "0.6.0",
   "author": {
     "name": "Prompt Bar"
   },
@@ -51,6 +51,12 @@
       "type": "boolean",
       "title": "Tell me about new versions",
       "description": "Asks GitHub once a day and shows an Update button. Nothing about you is sent.",
+      "default": true
+    },
+    "frame": {
+      "type": "boolean",
+      "title": "Frame around the bar (desktop app)",
+      "description": "Off: the bar in the desktop app has no frame and floats above the message box, on the dark theme's background. Its rings are characters there, and chat text passes behind it.",
       "default": true
     }
   },
