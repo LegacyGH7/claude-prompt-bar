@@ -2,7 +2,7 @@ import type { EngineInterface, ModelEffort, Register, RenderSurface } from 'clau
 
 import { askFix, FIX_SYSTEM, grew, lost } from './fix'
 import { cell, CELLS, chevron, CONTEXT, DIVIDER, FOLD_HEIGHT, FOLD_WIDTH, level, LIMIT, line, LINE_HEIGHT, LINE_WIDTH, type Marks, ring, share, UNDO_SIZE, undoSquare } from './gauge'
-import { BLEED, type Chooser, EFFORTS, type FloatProps, MODELS, PAD, PANEL, ROWS, START, type Tone, WIDER } from './float'
+import { BLEED, type Chooser, EFFORTS, efforts, fit, type FloatProps, LIFT, offers, PAD, ROWS, START, type Tone, WIDER } from './float'
 import { ask, clean, parts, SYSTEM } from './master'
 import { apply, check, load } from './update'
 
@@ -189,16 +189,19 @@ type Defaults = { fix: { model: string; effort: string }; master: { model: strin
 
 // What the floating bar's chooser has set, over the plugin's options: it is remembered from chat to chat.
 async function choices($: EngineInterface, defaults: Defaults): Promise<Defaults> {
-  const kept = async (key: string, or: string, among: readonly { id: string }[]) => {
+  const kept = async (key: string, or: string, isOffered: (value: string) => boolean) => {
     const value = await $.store.get(key)
 
-    return typeof value === 'string' && among.some(one => one.id === value) ? value : or
+    return typeof value === 'string' && isOffered(value) ? value : or
+  }
+  const of = async (job: Job) => {
+    const model = await kept(`${job}.model`, defaults[job].model, offers)
+
+    // A level the model does not take is never asked of it: the nearest it does take is.
+    return { model, effort: fit(await kept(`${job}.effort`, defaults[job].effort, value => EFFORTS.some(one => one.id === value)), model) }
   }
 
-  return {
-    fix: { model: await kept('fix.model', defaults.fix.model, MODELS), effort: await kept('fix.effort', defaults.fix.effort, EFFORTS) },
-    master: { model: await kept('master.model', defaults.master.model, MODELS), effort: await kept('master.effort', defaults.master.effort, EFFORTS) },
-  }
+  return { fix: await of('fix'), master: await of('master') }
 }
 
 // The bar with no frame: what it shows and how wide it is. It stands on the message box's top edge, as wide as
@@ -244,7 +247,7 @@ async function floating($: EngineInterface, room: { maxColumns: number; floatCol
     tone,
   }
 
-  return { props, wide, beside, hasSide, rows: ROWS + (chooser.isOpen ? PANEL.rows : 0) }
+  return { props, wide, beside, hasSide, rows: ROWS + (chooser.isOpen ? LIFT : 0) }
 }
 
 export const register: Register = (on, options) => {
@@ -331,15 +334,23 @@ export const register: Register = (on, options) => {
         isChoosing = press === 'chooser'
         $.ui.invalidate('ui.render')
       } else if (press?.startsWith('pick:')) {
-        // A chip of the chooser: "pick:fix:model:opus". Only what the chooser offers is kept.
+        // A chip of the chooser: "pick:fix:model:opus", or one of a family's card: "pick:fix:model:claude-opus-5-5".
+        // Only what the chooser offers is kept.
         const [, job, kind, id] = press.split(':')
-        const offered = kind === 'model' ? MODELS : kind === 'effort' ? EFFORTS : []
         if (job === 'look' && kind === 'tone' && (id === 'dark' || id === 'light')) {
           await $.store.set('look', id)
           $.ui.invalidate('ui.render')
-        } else if ((job === 'fix' || job === 'master') && id !== undefined && offered.some(one => one.id === id)) {
-          await $.store.set(`${job}.${kind}`, id)
-          $.ui.invalidate('ui.render')
+        } else if ((job === 'fix' || job === 'master') && id !== undefined) {
+          const now = (await choices($, defaults))[job]
+          if (kind === 'model' && offers(id)) {
+            await $.store.set(`${job}.model`, id)
+            // The level goes with the model: one the new model does not take gives way to the nearest it does.
+            await $.store.set(`${job}.effort`, fit(now.effort, id))
+            $.ui.invalidate('ui.render')
+          } else if (kind === 'effort' && efforts(now.model).some(one => one === id)) {
+            await $.store.set(`${job}.effort`, id)
+            $.ui.invalidate('ui.render')
+          }
         }
       } else if (press === 'fix' || press === 'master') {
         const chosen = (await choices($, defaults))[press]

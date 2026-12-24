@@ -2,7 +2,7 @@ import { describe, expect, mock, test } from 'claude-code/testing'
 
 import { grew, lost } from '../hooks/fix'
 import { STEPS, TICK_MS } from '../hooks/bar'
-import { BLEED, chips, hit, layout, PAD, PALETTES, PANEL, RING, ringRows, ROWS, START, WIDER } from '../hooks/float'
+import { BLEED, CARD, card, chips, efforts, fit, hit, layout, LIFT, MODELS, offers, PAD, PALETTES, PANEL, RING, ringRows, ROWS, START, version, WIDER } from '../hooks/float'
 import { cell, CONTEXT, GREEN, left, LIMIT, line, RED, ring, share, stretches, YELLOW } from '../hooks/gauge'
 import { ask, clean, parts } from '../hooks/master'
 
@@ -826,7 +826,7 @@ test('the chooser opens a panel above the bar, its chips set each button\'s mode
   // Open: the bar's region grows upward by the panel's rows, and the bar itself stays at the bottom.
   await click(at('chooser').x, at('chooser').y)
   expect((await bar()).props.props.chooser.isOpen).toBe(true)
-  expect((await bar()).props.height).toBe(ROWS + PANEL.rows)
+  expect((await bar()).props.height).toBe(ROWS + LIFT)
   const grown = ((await ui.findAll({ type: 'Box', in: 'bar' })) as any[]).find(one => one.key === 'panel')
   expect(grown.props.height).toBe(PANEL.height)
 
@@ -834,7 +834,7 @@ test('the chooser opens a panel above the bar, its chips set each button\'s mode
   const panel = chips((await bar()).props.props.chooser)
   const chip = async (id: string) => {
     const one = panel.chips.find(each => each.id === id)!
-    await click((await bar()).props.props.columns - panel.width + one.x + one.width / 2, one.y + PANEL.row / 2)
+    await click((await bar()).props.props.columns - panel.width + one.x + one.width / 2, CARD.rows + one.y + PANEL.row / 2)
   }
   await chip('pick:fix:model:haiku')
   await chip('pick:fix:effort:high')
@@ -849,12 +849,12 @@ test('the chooser opens a panel above the bar, its chips set each button\'s mode
   expect((await bar()).props.props.tone).toBe('dark')
 
   // The buttons are below the panel now, and use what was chosen.
-  await click(at('fix').x, at('fix').y + PANEL.rows)
+  await click(at('fix').x, at('fix').y + LIFT)
   expect(w.calls.map(one => [one.model, (one as any).effort])).toEqual([['haiku', 'high']])
 
   // Shut: the panel shrinks step by step, then the room is given back.
-  await ui.pointer({ type: 'down', ...{ x: at('chooser').x, y: at('chooser').y + PANEL.rows }, button: 'left', in: 'bar' })
-  await ui.pointer({ type: 'up', ...{ x: at('chooser').x, y: at('chooser').y + PANEL.rows }, button: 'left', in: 'bar' })
+  await ui.pointer({ type: 'down', ...{ x: at('chooser').x, y: at('chooser').y + LIFT }, button: 'left', in: 'bar' })
+  await ui.pointer({ type: 'up', ...{ x: at('chooser').x, y: at('chooser').y + LIFT }, button: 'left', in: 'bar' })
   await ui.advance(TICK_MS * 2)
   const shrinking = ((await ui.findAll({ type: 'Box', in: 'bar' })) as any[]).find(one => one.key === 'panel')
   expect(shrinking.props.height).toBeLessThan(PANEL.height)
@@ -862,6 +862,191 @@ test('the chooser opens a panel above the bar, its chips set each button\'s mode
   await ui.advance(TICK_MS * (STEPS + 3))
   expect((await bar()).props.props.chooser.isOpen).toBe(false)
   expect((await bar()).props.height).toBe(ROWS)
+  await ui.unmount()
+})
+
+describe('each family has its versions, and each model its own reasoning levels', () => {
+  const chooser = (fix: string, master = 'claude-fable-5-2') => ({ isOpen: true, fix: { model: fix, effort: 'low' }, master: { model: master, effort: 'medium' } })
+
+  test('the chooser offers a family by its name and by each version, and nothing else', () => {
+    for (const one of MODELS) {
+      expect(offers(one.id)).toBe(true)
+      for (const each of one.versions) expect(offers(each.id)).toBe(true)
+      // Newest first.
+      const numbers = one.versions.map(each => Number(each.label))
+      expect([...numbers].sort((a, b) => b - a)).toEqual(numbers)
+    }
+    expect(offers('gpt-9')).toBe(false)
+    expect(offers('claude-opus-3')).toBe(false)
+    expect(version('claude-opus-5-5')).toBe('5.5')
+    expect(version('opus')).toBeUndefined()
+  })
+
+  test('xhigh came with the 4.7 models, and Haiku 4.5 has no levels', () => {
+    expect(efforts('claude-opus-5-6')).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
+    expect(efforts('opus')).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
+    expect(efforts('claude-opus-4-7')).toContain('xhigh')
+    expect(efforts('claude-opus-4-6')).toEqual(['low', 'medium', 'high', 'max'])
+    expect(efforts('claude-sonnet-4-6')).toEqual(['low', 'medium', 'high', 'max'])
+    expect(efforts('claude-haiku-4-5')).toEqual([])
+    expect(efforts('haiku')).toContain('max')
+  })
+
+  test('a level the model does not take gives way to the nearest it does, and never to a higher one of two', () => {
+    expect(fit('xhigh', 'claude-opus-5-6')).toBe('xhigh')
+    expect(fit('xhigh', 'claude-opus-4-6')).toBe('high')
+    expect(fit('max', 'claude-sonnet-4-6')).toBe('max')
+    // A model with no levels is sent none, so what was chosen is kept for the next model.
+    expect(fit('high', 'claude-haiku-4-5')).toBe('high')
+  })
+
+  test('the chosen family says its version, the efforts keep their place, and levels not taken are off', () => {
+    const newest = chips(chooser('opus'))
+    const kept = chips(chooser('claude-opus-4-6'))
+    const label = (panel: typeof newest, id: string) => panel.chips.find(one => one.id === id)!.label
+    expect(label(newest, 'pick:fix:model:opus')).toBe('Opus')
+    expect(label(kept, 'pick:fix:model:opus')).toBe('Opus 4.6')
+    expect(label(kept, 'pick:master:model:claude-fable-5-2')).toBe('Fable 5.2')
+    expect(kept.width).toBe(newest.width)
+    expect(kept.dividers).toEqual(newest.dividers)
+    const levels = (panel: typeof newest) => panel.chips.filter(one => one.id.startsWith('pick:fix:effort'))
+    expect(levels(kept).map(one => one.x)).toEqual(levels(newest).map(one => one.x))
+    expect(levels(newest).filter(one => one.isOff)).toEqual([])
+    expect(levels(kept).filter(one => one.isOff).map(one => one.label)).toEqual(['xhigh'])
+    const none = levels(chips(chooser('claude-haiku-4-5')))
+    expect(none.every(one => one.isOff && !one.isChosen)).toBe(true)
+    // No chip of a row stands on another, whichever version is named.
+    for (const panel of [newest, kept, chips(chooser('claude-sonnet-5-6', 'claude-sonnet-5-6'))]) {
+      for (const name of panel.names) {
+        const row = panel.chips.filter(one => one.y === name.y)
+        row.forEach((one, i) => i > 0 && expect(one.x).toBeGreaterThanOrEqual(row[i - 1]!.x + row[i - 1]!.width))
+        expect(panel.dividers[0]).toBeGreaterThan(row[3]!.x + row[3]!.width)
+      }
+    }
+  })
+
+  test('a card holds Newest and each version, reaches across its chip, and stays inside the panel', () => {
+    const state = chooser('claude-opus-5-6')
+    const panel = chips(state)
+    for (const job of ['fix', 'master'] as const) {
+      for (const one of MODELS) {
+        const shown = card(state, { job, family: one.name }, panel)!
+        const labels = shown.chips.map(each => each.label)
+        expect(labels).toEqual(one.name === 'Fable' ? ['5.2', '5.1', '5'] : ['Newest', ...one.versions.map(each => each.label)])
+        expect(shown.x).toBeGreaterThanOrEqual(0)
+        expect(shown.x + shown.width).toBeLessThanOrEqual(panel.width)
+        expect(shown.x).toBeLessThanOrEqual(shown.anchor.x)
+        expect(shown.x + shown.width).toBeGreaterThanOrEqual(shown.anchor.x + shown.anchor.width)
+        shown.chips.forEach((each, i) => {
+          if (i > 0) expect(each.x).toBeGreaterThanOrEqual(shown.chips[i - 1]!.x + shown.chips[i - 1]!.width)
+          expect(each.x).toBeGreaterThanOrEqual(shown.x)
+          expect(each.x + each.width).toBeLessThanOrEqual(shown.x + shown.width)
+          expect(each.y).toBeGreaterThanOrEqual(shown.y)
+          expect(each.y + PANEL.row).toBeLessThanOrEqual(shown.y + shown.height)
+        })
+        // It stands in the row over its chip: on the panel's top edge, or on Fix Text's row.
+        expect(shown.y + shown.height).toBeLessThanOrEqual(shown.anchor.y)
+        expect(shown.y).toBe(job === 'fix' ? -CARD.height : Math.round((shown.anchor.y - CARD.height) * 100) / 100)
+        expect(-shown.y).toBeLessThanOrEqual(CARD.rows)
+      }
+    }
+    expect(card(state, { job: 'fix', family: 'Opus' }, panel)!.chips.filter(each => each.isChosen).map(each => each.label)).toEqual(['5.6'])
+    expect(card(chooser('opus'), { job: 'fix', family: 'Opus' }, panel)!.chips.filter(each => each.isChosen).map(each => each.label)).toEqual(['Newest'])
+    expect(card(state, undefined, panel)).toBeUndefined()
+  })
+})
+
+test('resting on a family shows its versions, one of them is picked from the card, and the effort follows the model', { options: { frame: false, fixModel: 'claude-opus-5-6', model: 'claude-fable-5-2', effort: 'xhigh' } }, async ($, on) => {
+  mock.clock(on)
+  const w = world(on, { draft: 'teh sky is blue', answer: () => ({ isAnswered: true, text: 'the sky is blue', usage: {} }) })
+  const { ui, pieces } = await floated($)
+  const bar = async () => (await ui.find({ key: 'bar' })) as any
+  const state = async () => (await bar()).props.props.chooser
+  const boxes = async () => (await ui.findAll({ type: 'Box', in: 'bar' })) as any[]
+  const shown = async () => (await boxes()).find(one => one.key === 'card')
+  const left = async () => (await bar()).props.props.columns - chips(await state()).width
+  const point = (x: number, y: number) => ({ x: Math.floor(x), y: Math.floor(y), fine: { x, y } })
+  const move = async (x: number, y: number) => {
+    await ui.pointer({ type: 'move', ...point(x, y), in: 'bar' })
+    await ui.advance(TICK_MS)
+  }
+  const click = async (x: number, y: number) => {
+    await ui.pointer({ type: 'down', ...point(x, y), button: 'left', in: 'bar' })
+    await ui.pointer({ type: 'up', ...point(x, y), button: 'left', in: 'bar' })
+    await ui.advance(TICK_MS * (STEPS + 3))
+  }
+  // Where a chip of the panel or of a card is, in the bar's own cells.
+  const spot = async (one: { x: number; y: number; width: number }) => ({ x: (await left()) + one.x + one.width / 2, y: CARD.rows + one.y + PANEL.row / 2 })
+  const chipOf = async (id: string) => chips(await state()).chips.find(one => one.id === id)!
+  const over = async (id: string) => { const at = await spot(await chipOf(id)); await move(at.x, at.y) }
+  const inCard = async (job: 'fix' | 'master', family: string, label: string) => {
+    const now = await state()
+    return spot(card(now, { job, family }, chips(now))!.chips.find(one => one.label === label)!)
+  }
+
+  await click(middle(pieces, 'chooser').x, middle(pieces, 'chooser').y)
+  expect((await bar()).props.height).toBe(ROWS + LIFT)
+  expect(await shown()).toBeUndefined()
+
+  // Fix Text's row: the card stands over the panel.
+  await over('pick:fix:model:opus')
+  expect(await shown()).not.toBeUndefined()
+  expect((await boxes()).some(one => one.key === 'lift')).toBe(true)
+  const texts = async () => ((await ui.findAll({ type: 'Text', in: 'bar' })) as any[]).map(one => JSON.stringify(one))
+  expect((await texts()).some(one => one.includes('Newest'))).toBe(true)
+  expect((await texts()).some(one => one.includes('4.7'))).toBe(true)
+
+  // Up from the chip onto the card, through the strip between them: the card stays, and a version is picked.
+  const chip = await chipOf('pick:fix:model:opus')
+  await move((await left()) + chip.x + chip.width / 2, CARD.rows + chip.y - 0.1)
+  expect(await shown()).not.toBeUndefined()
+  const older = await inCard('fix', 'Opus', '4.6')
+  await move(older.x, older.y)
+  expect(await shown()).not.toBeUndefined()
+  await click(older.x, older.y)
+  expect((await state()).fix).toEqual({ model: 'claude-opus-4-6', effort: 'low' })
+  expect((await chipOf('pick:fix:model:opus')).label).toBe('Opus 4.6')
+
+  // Another family's chip brings its own card; a place that is no family takes the card away.
+  await over('pick:fix:model:haiku')
+  expect((await texts()).some(one => one.includes('4.5'))).toBe(true)
+  await over('pick:fix:effort:high')
+  expect(await shown()).toBeUndefined()
+
+  // Master prompt's row: its card stands on Fix Text's row, which is drawn again once the card goes.
+  await over('pick:master:model:sonnet')
+  expect(await shown()).not.toBeUndefined()
+  expect((await boxes()).some(one => one.key === 'lift')).toBe(false)
+  // Master prompt was at xhigh, which Sonnet 4.6 does not take: it comes down to high.
+  const sonnet = await inCard('master', 'Sonnet', '4.6')
+  await click(sonnet.x, sonnet.y)
+  expect((await state()).master).toEqual({ model: 'claude-sonnet-4-6', effort: 'high' })
+  // A level the model does not take is off: a press on it changes nothing.
+  await over('pick:fix:effort:high')
+  const off = await spot(await chipOf('pick:master:effort:xhigh'))
+  expect((await chipOf('pick:master:effort:xhigh')).isOff).toBe(true)
+  await click(off.x, off.y)
+  expect((await state()).master.effort).toBe('high')
+  const max = await spot(await chipOf('pick:master:effort:max'))
+  await click(max.x, max.y)
+  expect((await state()).master.effort).toBe('max')
+
+  // The family's own chip goes back to the newest, and the levels are all there again.
+  const family = await spot(await chipOf('pick:master:model:sonnet'))
+  await click(family.x, family.y)
+  expect((await state()).master).toEqual({ model: 'sonnet', effort: 'max' })
+  expect(chips(await state()).chips.filter(one => one.isOff).map(one => one.id)).toEqual(['pick:fix:effort:xhigh'])
+
+  // The buttons use what was picked.
+  await click(middle(pieces, 'fix').x, middle(pieces, 'fix').y + LIFT)
+  expect(w.calls.map(one => [one.model, (one as any).effort])).toEqual([['claude-opus-4-6', 'low']])
+
+  // Leaving the bar takes the card away.
+  await over('pick:fix:model:opus')
+  expect(await shown()).not.toBeUndefined()
+  await ui.pointer({ type: 'leave', x: 0, y: 0, in: 'bar' })
+  await ui.advance(TICK_MS)
+  expect(await shown()).toBeUndefined()
   await ui.unmount()
 })
 

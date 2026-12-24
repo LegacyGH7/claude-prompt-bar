@@ -20,6 +20,7 @@ export const PALETTES = {
     undoLit: ['#f4f4f4', '#252525'], undoAsleep: ['#363636', '#6d6d6d'],
     chooserInk: '#a8a8a8', chooserLit: ['#2f2f2f', '#ffffff'],
     panel: ['#242424', '#4a4a4a'], name: '#e4e4e4', chip: '#9c9c9c', chipOver: ['#333333', '#e0e0e0'], chipChosen: ['#4d4d4d', '#ffffff'],
+    chipOff: '#565656', card: ['#2d2d2d', '#636363'],
   },
   light: {
     page: '#ffffff', ink: '#2b2b2b', track: '#dcdcdc', mark: '#7a7a7a', markLit: '#111111', divider: '#c9c9c9', heat: '#e2e2e2',
@@ -27,6 +28,7 @@ export const PALETTES = {
     undoLit: ['#242424', '#ffffff'], undoAsleep: ['#ececec', '#555555'],
     chooserInk: '#6b6b6b', chooserLit: ['#e8e8e8', '#111111'],
     panel: ['#ffffff', '#cfcfcf'], name: '#222222', chip: '#6b6b6b', chipOver: ['#eeeeee', '#222222'], chipChosen: ['#dcdcdc', '#111111'],
+    chipOff: '#c4c4c4', card: ['#f7f7f7', '#b5b5b5'],
   },
 } as const
 export const PAGE = PALETTES.dark.page
@@ -135,13 +137,20 @@ export const chevronRows = (isShut: boolean, color: string = MARK): Run[][] =>
 export type Gauge = { name: string; shown: string; percent: number | null; at: Marks; color: string | null }
 export type Label = { long: string; short: string }
 
-/** The models the chooser offers: the newest of each family. */
+/**
+ * The models the chooser offers. A family's chip picks its `id`: the name that follows the newest of the family,
+ * where the app has one. Its card, which opens while the pointer rests on the chip, holds each exact version.
+ * The app tells a plugin neither which versions there are nor what each takes, so both are written here.
+ */
 export const MODELS = [
-  { name: 'Fable', id: 'claude-fable-5-2' },
-  { name: 'Opus', id: 'opus' },
-  { name: 'Sonnet', id: 'sonnet' },
-  { name: 'Haiku', id: 'haiku' },
+  { name: 'Fable', id: 'claude-fable-5-2', versions: [v('5.2', 'claude-fable-5-2'), v('5.1', 'claude-fable-5-1'), v('5', 'claude-fable-5')] },
+  { name: 'Opus', id: 'opus', versions: [v('5.6', 'claude-opus-5-6'), v('5.5', 'claude-opus-5-5'), v('5', 'claude-opus-5'), v('4.8', 'claude-opus-4-8'), v('4.7', 'claude-opus-4-7'), v('4.6', 'claude-opus-4-6')] },
+  { name: 'Sonnet', id: 'sonnet', versions: [v('5.6', 'claude-sonnet-5-6'), v('5.5', 'claude-sonnet-5-5'), v('5', 'claude-sonnet-5'), v('4.6', 'claude-sonnet-4-6')] },
+  { name: 'Haiku', id: 'haiku', versions: [v('5.5', 'claude-haiku-5-5'), v('4.5', 'claude-haiku-4-5')] },
 ] as const
+function v<Label extends string, Id extends string>(label: Label, id: Id) {
+  return { label, id }
+}
 export const EFFORTS = [
   { name: 'low', id: 'low' },
   { name: 'med', id: 'medium' },
@@ -149,8 +158,39 @@ export const EFFORTS = [
   { name: 'xhigh', id: 'xhigh' },
   { name: 'max', id: 'max' },
 ] as const
+type Effort = (typeof EFFORTS)[number]['id']
 /** The family a model belongs to, whichever version of it is set: "claude-opus-5-6" is Opus. */
 export const family = (model: string) => MODELS.find(one => model.toLowerCase().includes(one.name.toLowerCase()))?.name ?? model
+/** The exact version a model name keeps to, as the card shows it: "5.6". None for a name that follows the newest. */
+export const version = (model: string) => MODELS.flatMap(one => [...one.versions]).find(one => one.id === model)?.label
+/** Whether the chooser offers this model: a family's own name, or one of its versions. */
+export const offers = (model: string) => MODELS.some(one => one.id === model || one.versions.some(each => each.id === model))
+
+const ALL: readonly Effort[] = EFFORTS.map(one => one.id)
+/** The levels each model takes, by a part of its name; the first that fits is used. A model not named here takes them all. */
+const TAKES: readonly (readonly [string, readonly Effort[]])[] = [
+  // From Anthropic's page on effort: xhigh came with the 4.7 models, and Haiku 4.5 has no levels at all.
+  ['opus-4-6', ['low', 'medium', 'high', 'max']],
+  ['sonnet-4-6', ['low', 'medium', 'high', 'max']],
+  ['haiku-4-5', []],
+]
+/** The reasoning levels this model takes: the chooser offers no other for it. None: the model has no levels. */
+export function efforts(model: string): readonly Effort[] {
+  // A family's own name is its newest version.
+  const exact = MODELS.find(one => one.id === model)?.versions[0].id ?? model
+
+  return TAKES.find(([part]) => exact.includes(part))?.[1] ?? ALL
+}
+/** The level to use with this model: the one asked for where the model takes it, else the nearest it does take. */
+export function fit(effort: string, model: string): string {
+  const taken = efforts(model)
+  const asked = ALL.indexOf(effort as Effort)
+  if (taken.length === 0 || asked < 0 || taken.includes(effort as Effort)) return effort
+  // The nearest level, and of two as near, the lower: it never spends more than was asked.
+  const near = [...taken].sort((a, b) => Math.abs(ALL.indexOf(a) - asked) - Math.abs(ALL.indexOf(b) - asked) || ALL.indexOf(a) - ALL.indexOf(b))
+
+  return near[0]!
+}
 
 export type Choice = { model: string; effort: string }
 export type Chooser = { isOpen: boolean; fix: Choice; master: Choice }
@@ -158,9 +198,14 @@ export type Chooser = { isOpen: boolean; fix: Choice; master: Choice }
 /**
  * The chooser's panel, which opens above the bar's right end: a thin row for Fix Text and one for Master prompt,
  * each with its models and its efforts, and at their right end the bar's own colors, Dark over Light.
+ * `version` is the room a row keeps for the chosen model's version, so the efforts never move.
  */
-export const PANEL = { rows: 3.1, height: 2.8, row: 1.1, pad: 0.25, between: 0.1, name: 7, chip: 1.2, gap: 0.2, line: 0.28 }
-export type Chip = { id: string; x: number; y: number; width: number; label: string; isChosen: boolean }
+export const PANEL = { rows: 3.1, height: 2.8, row: 1.1, pad: 0.25, between: 0.1, name: 7, chip: 1.2, gap: 0.2, line: 0.28, version: 4 }
+/** The card of a family's versions: the room kept for it over the panel, and its own height. */
+export const CARD = { rows: 1.5, height: 1.3, pad: 0.3 }
+/** What the bar's region grows by while the chooser is open: the panel, and the room for a card over it. */
+export const LIFT = PANEL.rows + CARD.rows
+export type Chip = { id: string; x: number; y: number; width: number; label: string; isChosen: boolean; isOff?: boolean }
 
 /** Where each chip of the panel stands, counted from the panel's own corner, and how wide the panel is. */
 export function chips(chooser: Chooser, tone: Tone = 'dark'): { chips: Chip[]; width: number; names: { label: string; y: number }[]; dividers: number[] } {
@@ -171,15 +216,24 @@ export function chips(chooser: Chooser, tone: Tone = 'dark'): { chips: Chip[]; w
   ;(['fix', 'master'] as const).forEach((job, i) => {
     const y = PANEL.pad + i * (PANEL.row + PANEL.between)
     names.push({ label: job === 'fix' ? 'Fix' : 'Master', y })
-    let x = 0.8 + PANEL.name
+    const start = 0.8 + PANEL.name
+    let x = start
     for (const one of MODELS) {
-      all.push({ id: `pick:${job}:model:${one.id}`, x: round(x), y, width: one.name.length + PANEL.chip, label: one.name, isChosen: family(chooser[job].model) === one.name })
-      x += one.name.length + PANEL.chip + PANEL.gap
+      const isChosen = family(chooser[job].model) === one.name
+      // The chosen one says which version it keeps to: "Opus 5.6". One that follows the newest is the name alone.
+      const kept = isChosen ? version(chooser[job].model) : undefined
+      const label = kept === undefined ? one.name : `${one.name} ${kept}`
+      all.push({ id: `pick:${job}:model:${one.id}`, x: round(x), y, width: label.length + PANEL.chip, label, isChosen })
+      x += label.length + PANEL.chip + PANEL.gap
     }
+    // The same room in both rows, whichever version is named.
+    x = start + MODELS.reduce((sum, one) => sum + one.name.length + PANEL.chip + PANEL.gap, 0) + PANEL.version
     const first = round(x + 0.3)
     x += 1.1
+    const taken = efforts(chooser[job].model)
     for (const one of EFFORTS) {
-      all.push({ id: `pick:${job}:effort:${one.id}`, x: round(x), y, width: one.name.length + PANEL.chip, label: one.name, isChosen: chooser[job].effort === one.id })
+      const isOff = !taken.includes(one.id)
+      all.push({ id: `pick:${job}:effort:${one.id}`, x: round(x), y, width: one.name.length + PANEL.chip, label: one.name, isChosen: !isOff && chooser[job].effort === one.id, ...(isOff ? { isOff } : {}) })
       x += one.name.length + PANEL.chip + PANEL.gap
     }
     const second = round(x + 0.3)
@@ -193,6 +247,37 @@ export function chips(chooser: Chooser, tone: Tone = 'dark'): { chips: Chip[]; w
   })
 
   return { chips: all, width: round(width), names, dividers }
+}
+
+export type Hover = { job: 'fix' | 'master'; family: string }
+export type Card = Hover & { x: number; y: number; width: number; height: number; chips: Chip[]; anchor: Chip }
+
+/**
+ * The card of one family's versions, counted from the panel's own corner as the chips are. It stands in the row
+ * over the chip the pointer rests on: over the panel for Fix Text's row, and on Fix Text's row for Master prompt's.
+ * It reaches across its chip, so the pointer goes from the chip straight up onto it.
+ */
+export function card(chooser: Chooser, hover: Hover | undefined, panel: { chips: Chip[]; width: number }): Card | undefined {
+  const one = MODELS.find(each => each.name === hover?.family)
+  if (hover === undefined || one === undefined) return undefined
+  const anchor = panel.chips.find(each => each.id === `pick:${hover.job}:model:${one.id}`)
+  if (anchor === undefined) return undefined
+  // "Newest" is the family's own name, where that is not itself one version.
+  const entries = [...(one.versions.some(each => each.id === one.id) ? [] : [{ label: 'Newest', id: one.id as string }]), ...one.versions]
+  const inner = entries.reduce((sum, each) => sum + each.label.length + PANEL.chip, 0) + PANEL.gap * (entries.length - 1)
+  const width = round(inner + CARD.pad * 2)
+  const x = round(Math.max(0.4, Math.min(anchor.x - CARD.pad, panel.width - 0.4 - width)))
+  const y = round(hover.job === 'fix' ? -CARD.height : anchor.y - CARD.height)
+  const top = round(y + (CARD.height - PANEL.row) / 2)
+  let at = x + CARD.pad
+  const row = entries.map(each => {
+    const chip: Chip = { id: `pick:${hover.job}:model:${each.id}`, x: round(at), y: top, width: each.label.length + PANEL.chip, label: each.label, isChosen: chooser[hover.job].model === each.id }
+    at += chip.width + PANEL.gap
+
+    return chip
+  })
+
+  return { ...hover, x, y, width, height: CARD.height, chips: row, anchor }
 }
 export type FloatProps = {
   columns: number

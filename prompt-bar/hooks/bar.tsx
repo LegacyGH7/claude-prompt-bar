@@ -1,9 +1,10 @@
 import type { ClientModule } from 'claude-code'
 
-import { BUTTON_ROWS, CELL, CHEVRON, chevronRows, type Chip, chips, type FloatProps, HEAT, hit, layout, PALETTES, PANEL, type Piece, POINTER, pointerRows, RING, RING_ROOM, ringRows, ROWS, type Run } from './float'
+import { BUTTON_ROWS, CARD, type Card, card, CELL, CHEVRON, chevronRows, type Chip, chips, family, type FloatProps, HEAT, hit, type Hover, layout, LIFT, PALETTES, PANEL, type Piece, POINTER, pointerRows, RING, RING_ROOM, ringRows, ROWS, type Run } from './float'
 import { CELLS, left } from './gauge'
 
-type State = { over?: string; down?: string; shown?: number; isClosing?: boolean; isDone?: boolean }
+// `card` is the family whose versions are shown: the one the pointer rests on, or has gone up from onto its card.
+type State = { over?: string; down?: string; shown?: number; isClosing?: boolean; isDone?: boolean; card?: Hover }
 
 // The chooser's panel grows and shrinks in this many steps, one to a tick.
 export const STEPS = 4
@@ -24,8 +25,10 @@ const Bar: ClientModule<FloatProps, State> = (props, surface) => {
   const panel = chips(props.chooser, props.tone)
   const shown = isOpen ? Math.min(STEPS, now.shown ?? 0) : 0
   // The panel stands over the bar's right end; the bar itself is the bottom rows of the region.
-  const above = isOpen ? PANEL.rows : 0
+  const above = isOpen ? LIFT : 0
   const panelLeft = Math.max(0, props.columns - panel.width)
+  // A family's versions, once the panel stands open.
+  const open = shown === STEPS ? card(props.chooser, now.card, panel) : undefined
 
   if (surface.state === undefined) {
     // One ticker for the instance's life. It does nothing but while the panel is on its way open or shut.
@@ -49,26 +52,50 @@ const Bar: ClientModule<FloatProps, State> = (props, surface) => {
     surface.setState({})
   }
 
-  const chipAt = (x: number, y: number) =>
-    shown < STEPS ? undefined : panel.chips.find(one => x >= panelLeft + one.x && x < panelLeft + one.x + one.width && y >= one.y && y < one.y + PANEL.row)?.id
+  const inside = (box: { x: number; y: number; width: number }, tall: number, x: number, y: number) =>
+    x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + tall
   surface.onPointer(event => {
     if (event.type === 'leave') {
-      if (now.over !== undefined || now.down !== undefined) surface.setState({ ...now, over: undefined, down: undefined })
+      if (now.over !== undefined || now.down !== undefined || now.card !== undefined) surface.setState({ ...now, over: undefined, down: undefined, card: undefined })
       return
     }
     const [x, y] = [event.fine?.x ?? event.x + 0.5, event.fine?.y ?? event.y + 0.5]
-    const id = y < above ? chipAt(x, y) : hit(pieces, x, y - above)
-    if (event.type === 'down' && event.button === 'left') surface.setState({ ...now, over: id, down: id })
+    let id: string | undefined
+    let hover = now.card
+    if (y >= above) {
+      id = hit(pieces, x, y - above)
+      hover = undefined
+    } else if (shown < STEPS) hover = undefined
+    else {
+      // Counted from the panel's own corner, as its chips and the card are.
+      const [px, py] = [x - panelLeft, y - CARD.rows]
+      if (open !== undefined && inside(open, open.height, px, py)) id = open.chips.find(one => inside(one, PANEL.row, px, py))?.id
+      else {
+        const under = panel.chips.find(one => inside(one, PANEL.row, px, py))
+        const [, job, kind] = under?.id.split(':') ?? []
+        if (under !== undefined && kind === 'model' && (job === 'fix' || job === 'master')) {
+          // Resting on a family opens its versions.
+          id = under.id
+          hover = { job, family: family(under.label) }
+        } else if (open === undefined || !(px >= open.x && px < open.x + open.width && py >= open.y + open.height && py < open.anchor.y)) {
+          // Anywhere else the card goes, but for the strip between it and its chip, which the pointer crosses.
+          id = under?.isOff ? undefined : under?.id
+          hover = undefined
+        }
+      }
+    }
+    const isSame = hover?.job === now.card?.job && hover?.family === now.card?.family
+    if (event.type === 'down' && event.button === 'left') surface.setState({ ...now, over: id, down: id, card: hover })
     else if (event.type === 'up' && event.button === 'left') {
       // A press is told by its release over the piece: the state of a quick click is a frame behind.
       if (id === 'chooser' && isOpen) {
         // The panel shuts by itself, step by step, and says so when it is done.
-        surface.setState({ ...now, over: id, down: undefined, isClosing: !now.isClosing, isDone: false })
+        surface.setState({ ...now, over: id, down: undefined, card: undefined, isClosing: !now.isClosing, isDone: false })
         return
       }
-      surface.setState({ ...now, over: id, down: undefined })
+      surface.setState({ ...now, over: id, down: undefined, card: hover })
       if (id !== undefined) surface.post({ press: id })
-    } else if (id !== now.over) surface.setState({ ...now, over: id })
+    } else if (id !== now.over || !isSame) surface.setState({ ...now, over: id, card: hover })
   })
 
   const button = (width: number, label: string, ink: string, back: string, key: string) => (
@@ -174,9 +201,10 @@ const Bar: ClientModule<FloatProps, State> = (props, surface) => {
 
   // One row of the panel: the button's name, then its model chips and its effort chips, each at its own place.
   const chip = (one: Chip) => {
-    const isOver = now.over === one.id
+    const isOver = now.over === one.id && !one.isOff
     const back = one.isChosen ? c.chipChosen[0] : isOver ? c.chipOver[0] : undefined
-    const words = <Text color={one.isChosen ? c.chipChosen[1] : isOver ? c.chipOver[1] : c.chip} wrap="truncate-end">{one.label}</Text>
+    // A level the chosen model does not take is faint, and no press lands on it.
+    const words = <Text color={one.isOff ? c.chipOff : one.isChosen ? c.chipChosen[1] : isOver ? c.chipOver[1] : c.chip} wrap="truncate-end">{one.label}</Text>
 
     return back === undefined
       ? <Box key={one.id} width={one.width} height={PANEL.row} flexShrink={0} alignItems="center" justifyContent="center" padding={0}>{words}</Box>
@@ -186,24 +214,34 @@ const Bar: ClientModule<FloatProps, State> = (props, surface) => {
           </Box>
         )
   }
-  const line = (name: { label: string; y: number }) => {
+  // A family's versions, newest first, in a small box of their own.
+  const versions = (one: Card) => (
+    <Box key="card" width={one.width} height={one.height} flexShrink={0} flexDirection="row" alignItems="center" padding={0} overflow="hidden" borderStyle="round" borderColor={c.card[1]} backgroundColor={c.card[0]}>
+      <Box width={CARD.pad} flexShrink={0} padding={0} />
+      {one.chips.flatMap((each, i) => [i > 0 && <Box key={`between-${each.id}`} width={PANEL.gap} flexShrink={0} padding={0} />, chip(each)])}
+    </Box>
+  )
+  // With `covering`, the card of the row below stands on this row, and what it covers is not drawn.
+  const line = (name: { label: string; y: number }, covering?: Card) => {
+    const isHidden = (x: number, width: number) => covering !== undefined && x < covering.x + covering.width && x + width > covering.x
+    const parts: { x: number; width: number; drawn: ReturnType<typeof chip> }[] = []
+    for (const one of panel.chips.filter(each => each.y === name.y)) if (!isHidden(one.x, one.width)) parts.push({ x: one.x, width: one.width, drawn: chip(one) })
+    // A line between the models, the efforts and the bar's colors.
+    for (const at of panel.dividers) {
+      if (!isHidden(at, PANEL.line)) parts.push({ x: at, width: PANEL.line, drawn: <Box key={`divider-${at}`} width={PANEL.line} height={PANEL.row} flexShrink={0} padding={0} backgroundColor={c.divider} /> })
+    }
+    if (covering !== undefined) parts.push({ x: covering.x, width: covering.width, drawn: versions(covering) })
+    parts.sort((a, b) => a.x - b.x)
     const row: ReturnType<typeof chip>[] = []
     let cursor = 0.8 + PANEL.name
-    for (const one of panel.chips.filter(each => each.y === name.y)) {
-      for (const at of panel.dividers) {
-        if (cursor > at || one.x <= at) continue
-        // A line between the models, the efforts and the bar's colors.
-        row.push(<Box key={`before-${at}`} width={Math.round((at - cursor) * 100) / 100} flexShrink={0} padding={0} />)
-        row.push(<Box key={`divider-${at}`} width={PANEL.line} height={PANEL.row} flexShrink={0} padding={0} backgroundColor={c.divider} />)
-        cursor = at + PANEL.line
-      }
-      if (one.x > cursor) row.push(<Box key={`space-${one.id}`} width={Math.round((one.x - cursor) * 100) / 100} flexShrink={0} padding={0} />)
-      row.push(chip(one))
-      cursor = one.x + one.width
+    for (const part of parts) {
+      if (part.x > cursor) row.push(<Box key={`space-${part.x}`} width={Math.round((part.x - cursor) * 100) / 100} flexShrink={0} padding={0} />)
+      row.push(part.drawn)
+      cursor = part.x + part.width
     }
 
     return (
-      <Box key={name.label} height={PANEL.row} flexShrink={0} flexDirection="row" alignItems="center" padding={0}>
+      <Box key={name.label} height={covering === undefined ? PANEL.row : covering.height} flexShrink={0} flexDirection="row" alignItems="center" padding={0}>
         <Box width={0.8} flexShrink={0} padding={0} />
         <Box width={PANEL.name} flexShrink={0} padding={0}>
           <Text color={c.name} wrap="truncate-end">{name.label}</Text>
@@ -226,6 +264,10 @@ const Bar: ClientModule<FloatProps, State> = (props, surface) => {
     )
   }
 
+  // Where the card stands: over the panel for Fix Text's row, on Fix Text's row for Master prompt's.
+  const over = open?.job === 'fix' ? open : undefined
+  const on = open?.job === 'master' ? open : undefined
+
   const cells: ReturnType<typeof draw>[] = []
   let cursor = 0
   pieces.forEach((piece, i) => {
@@ -238,12 +280,19 @@ const Bar: ClientModule<FloatProps, State> = (props, surface) => {
     <Box width="100%" height="100%" flexDirection="column" padding={0}>
       {isOpen && (
         // The room above the bar. The panel grows up from the bar's edge and shrinks back to it; the rest stays clear.
-        <Box key="above" width="100%" height={PANEL.rows} flexShrink={0} flexDirection="column" justifyContent="flex-end" alignItems="flex-end" padding={0}>
+        <Box key="above" width="100%" height={LIFT} flexShrink={0} flexDirection="column" justifyContent="flex-end" alignItems="flex-end" padding={0}>
+          {over !== undefined && (
+            // The versions of a family in Fix Text's row stand over the panel, on its top edge.
+            <Box key="lift" width={panel.width} height={over.height} flexShrink={0} flexDirection="row" padding={0}>
+              <Box width={over.x} flexShrink={0} padding={0} />
+              {versions(over)}
+            </Box>
+          )}
           {shown > 0 && (
             <Box key="panel" width={panel.width} height={(PANEL.height * shown) / STEPS} flexShrink={0} flexDirection="column" padding={0} overflow="hidden" borderStyle="round" borderColor={c.panel[1]} backgroundColor={c.panel[0]}>
-              <Box height={PANEL.pad} flexShrink={0} padding={0} />
-              {line(panel.names[0]!)}
-              {joint()}
+              <Box height={on === undefined ? PANEL.pad : on.y} flexShrink={0} padding={0} />
+              {line(panel.names[0]!, on)}
+              {on === undefined && joint()}
               {line(panel.names[1]!)}
             </Box>
           )}
