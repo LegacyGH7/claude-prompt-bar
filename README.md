@@ -1,8 +1,10 @@
 # Prompt bar for Claude Code
 
-![A messy prompt is typed, one click on Fix Text turns it into a clean list, and Undo brings it back](images/demo.gif)
+![A messy prompt is typed and Fix Text turns it into a clean list. Undo brings the words back. Model/Effort opens a panel: resting on Opus shows its versions and 4.6 is picked, a reasoning level is set, and the bar is switched to Light and back to Dark](images/demo.gif)
 
-[Watch it with sound on TikTok](https://www.tiktok.com/@randomaimods/video/7722600892507180309)
+[Watch it with sound (33 seconds)](images/demo.mp4)
+
+The video shows the bar in the desktop app with the `frame` option off. With the frame on, which is how it installs, the same buttons sit in a framed bar, and the model and reasoning level are set in the plugin's options.
 
 I type fast and my prompts come out messy, so I made a bar that sits above the prompt box in Claude Code. One click cleans up the text before I send it. It also shows how much of my usage I've gone through.
 
