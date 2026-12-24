@@ -3,7 +3,8 @@ import type { EngineInterface, ModelEffort, Register, RenderSurface } from 'clau
 import { askFix, FIX_SYSTEM, grew, lost } from './fix'
 import { cell, CELLS, chevron, CONTEXT, DIVIDER, FOLD_HEIGHT, FOLD_WIDTH, level, LIMIT, line, LINE_HEIGHT, LINE_WIDTH, type Marks, ring, share, UNDO_SIZE, undoSquare } from './gauge'
 import { BLEED, brief, type Chooser, EFFORTS, efforts, fit, type FloatProps, LIFT, offers, PAD, ROWS, START, type Tone, WIDER } from './float'
-import { ask, clean, parts, SYSTEM } from './master'
+import { ask, clean, isCut, parts, same, SYSTEM } from './master'
+import { fell, RETRY_MS, rose, stand } from './stand'
 import { apply, check, load } from './update'
 
 const TICK_MS = 15_000
@@ -46,6 +47,7 @@ let ticking: { cancel: () => void } | undefined
 let latest: string | undefined // the released version that is ahead of this copy
 let updating = false
 let isInstalled = false // the update is on disk, and this session cannot reload it
+let declined: string | undefined // the draft Master prompt last left as it was: pressing again on it asks for a rewrite anyway
 let isChoosing = false // the floating bar's chooser of models is open
 let bandColumns: number | undefined // the width the app gives the bar's row: the message box's, less the frame's padding
 
@@ -61,7 +63,11 @@ async function keep($: EngineInterface, surface: RenderSurface, text: string, wh
 }
 
 async function rewrite($: EngineInterface, surface: RenderSurface, job: Job, model: string, effort: ModelEffort) {
-  if (working !== undefined) return
+  if (working !== undefined) {
+    // A press that does nothing looks broken.
+    $.ui.toast(`${NAME[working]} is still working. Wait for it, then press again.`)
+    return
+  }
   working = job
   const name = NAME[job]
   try {
@@ -70,7 +76,8 @@ async function rewrite($: EngineInterface, surface: RenderSurface, job: Job, mod
       $.ui.toast(`Type a draft first, then press ${name}.`)
       return
     }
-    if (/^\s*[/!]\S/.test(draft)) {
+    // "/compact" and "!ls" are commands; "/Game/Maps/L_Vault looks dark" is a draft that starts with a path.
+    if (/^\s*(\/[\w:-]+(\s|$)|![A-Za-z])/.test(draft)) {
       $.ui.toast(`That is a command, so ${name} left it as it is.`)
       return
     }
@@ -88,7 +95,7 @@ async function rewrite($: EngineInterface, surface: RenderSurface, job: Job, mod
       : $.model.complete({
           model,
           system: SYSTEM,
-          prompt: ask(draft, await recent($)),
+          prompt: ask(draft, await recent($), same(draft, declined ?? '')),
           // Thinking spends from the same cap, and the higher levels take minutes.
           maxTokens: 32_000,
           effort,
@@ -100,7 +107,18 @@ async function rewrite($: EngineInterface, surface: RenderSurface, job: Job, mod
       $.ui.toast(`${name} failed (${why}). Your draft is unchanged.`, { timeoutMs: 8000 })
       return
     }
-    const { notes, prompt } = job === 'master' ? parts(reply.text) : { notes: undefined, prompt: reply.text }
+    if (job === 'master' && isCut(reply.text)) {
+      $.ui.toast(`${name} came back cut off. Your draft is unchanged. Press it again.`, { timeoutMs: 8000 })
+      return
+    }
+    const { notes, prompt, kept } = job === 'master' ? parts(reply.text) : { notes: undefined, prompt: reply.text, kept: undefined }
+    if (kept !== undefined) {
+      // Said in the chat as well: a toast is gone in seconds, and not every surface shows one.
+      declined = draft
+      $.ui.toast(`${name} left your draft as it is: ${kept} Press it again to rewrite it anyway.`, { timeoutMs: 10_000 })
+      $.ui.log(`${name} did not rewrite your draft: ${kept}\nPress ${name} again to rewrite it anyway, or add what you want done.`)
+      return
+    }
     const text = clean(prompt, draft)
     if (text === '') {
       $.ui.toast(`${name} came back empty. Your draft is unchanged.`)
@@ -118,7 +136,14 @@ async function rewrite($: EngineInterface, surface: RenderSurface, job: Job, mod
         return
       }
     }
-    if ((await $.prompt.read()).text !== draft) {
+    if (job === 'master' && same(text, draft)) {
+      declined = draft
+      $.ui.toast(`${name} came back the same as your draft. Press it again to rewrite it anyway.`, { timeoutMs: 10_000 })
+      $.ui.log(`${name} did not change your draft. Press it again to rewrite it anyway, or add what you want done.`)
+      return
+    }
+    if (job === 'master') declined = undefined
+    if ((await $.prompt.read()).text.trimEnd() !== draft.trimEnd()) {
       await keep($, surface, text, 'You changed the draft meanwhile, so it was left alone.')
       return
     }
@@ -140,7 +165,8 @@ async function rewrite($: EngineInterface, surface: RenderSurface, job: Job, mod
 }
 
 async function recent($: EngineInterface) {
-  const said = await $.session.messages({ last: 12 }).catch(() => [])
+  // Most rows of a working session are tool calls with no words: asked for twelve, there was often nothing left to read.
+  const said = await $.session.messages({ last: 80 }).catch(() => [])
 
   return Array.isArray(said) ? said : []
 }
@@ -149,7 +175,10 @@ async function undo($: EngineInterface, job: Job) {
   const last = replaced[replaced.length - 1]
   if (working !== undefined || last?.job !== job) return
   const filled = await $.prompt.fill({ text: last.draft, mode: 'replace' })
-  if (filled.isFilled) replaced.pop()
+  // A second quick press read the same draft: only the one that is still on top is taken off.
+  if (filled.isFilled) {
+    if (replaced[replaced.length - 1] === last) replaced.pop()
+  }
   else $.ui.toast('The prompt box did not take your draft back. Try again.')
   $.ui.invalidate('ui.render')
 }
@@ -277,6 +306,22 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
+  // The app threw one of the bar's own drawings out: the framed bar stands in (stand.ts says why).
+  on('ui.fault', ($, e, next) => {
+    const again = isFloating ? fell(e.module) : undefined
+    if (again !== undefined) {
+      if (again) {
+        $.clock.after(RETRY_MS, () => {
+          rose()
+          $.ui.invalidate('ui.render')
+        })
+      }
+      $.ui.invalidate('ui.render')
+    }
+
+    return next(e)
+  })
+
   on('session.measure', ($, e, next) => {
     $.ui.invalidate('ui.render')
 
@@ -284,7 +329,12 @@ export const register: Register = (on, options) => {
   })
 
   on('prompt.submit', ($, e, next) => {
-    replaced = []
+    // Only the person's own sending ends the drafts they could go back to: a finished background task sends one too.
+    const from = e.origin?.kind
+    if (from === undefined || from === 'composer' || from === 'bridge') {
+      replaced = []
+      declined = undefined
+    }
     $.ui.invalidate('ui.render')
 
     return next(e)
@@ -292,7 +342,7 @@ export const register: Register = (on, options) => {
 
   // Hung from the top edge of the bar, so it stays level with it when the prompt box grows.
   on('ui.render', { component: 'BesidePrompt' }, async ($, e, next) => {
-    if (e.surface === 'desktop' && isFloating) {
+    if (e.surface === 'desktop' && isFloating && !stand.isDown) {
       const bar = await floating($, e.props, defaults, tone)
       if (bar === undefined) return next(e)
       const { Box, Client } = $.ui.resolve(e)
@@ -312,7 +362,7 @@ export const register: Register = (on, options) => {
         </Box>
       )
     }
-    if (e.surface !== 'desktop' || e.props.maxColumns < SIDE.columns + 1) return next(e)
+    if (e.surface !== 'desktop' || stand.isDown || e.props.maxColumns < SIDE.columns + 1) return next(e)
     if ((await $.store.get('shut')) === true) return next(e) // Side chat folds away with the bar
     const { Box, Client } = $.ui.resolve(e)
 
@@ -372,7 +422,7 @@ export const register: Register = (on, options) => {
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e)
-    if (e.surface === 'desktop' && isFloating) {
+    if (e.surface === 'desktop' && isFloating && !stand.isDown) {
       // No row here, so the app draws no frame: the bar floats instead, as wide as this row would have been.
       if (bandColumns !== e.props.bodyColumns) {
         bandColumns = e.props.bodyColumns

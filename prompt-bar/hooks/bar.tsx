@@ -120,7 +120,7 @@ const Bar: ClientModule<FloatProps, State> = (props, surface) => {
     <Box key={key} width={width / CELL.width} height={rows.length / CELL.height} flexShrink={0} flexDirection="column" padding={0}>
       {rows.map((runs, y) => (
         <Box key={`row-${y}`} height={1 / CELL.height} flexShrink={0} flexDirection="row" padding={0}>
-          {runs.map((run, x) => (
+          {(runs.at(-1)?.color === null ? runs.slice(0, -1) : runs).map((run, x) => ( // nothing to draw at a row's end
             <Box key={`run-${x}`} width={run.pixels / CELL.width} height={1 / CELL.height} flexShrink={0} padding={0} backgroundColor={run.color ?? undefined} />
           ))}
         </Box>

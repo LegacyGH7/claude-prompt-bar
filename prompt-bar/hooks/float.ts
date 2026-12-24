@@ -69,6 +69,21 @@ export type Run = { pixels: number; color: string | null }
  * gray, and the filled part goes round from the top: green, then yellow, then red, as the app's own ring does.
  */
 export function ringRows(percent: number | null, at: Marks, tone: Tone = 'dark'): Run[][] {
+  // The app asks for the bar again each time the chat under it moves, and gives it two seconds: three rings worked out
+  // afresh took 11 ms of every redraw. A ring only changes with its number, so each one is worked out once.
+  const key = `${percent}|${JSON.stringify(at)}|${tone}`
+  const kept = ringsMade.get(key)
+  if (kept !== undefined) return kept
+  const made = makeRing(percent, at, tone)
+  if (ringsMade.size >= 64) ringsMade.clear()
+  ringsMade.set(key, made)
+
+  return made
+}
+
+const ringsMade = new Map<string, Run[][]>()
+
+function makeRing(percent: number | null, at: Marks, tone: Tone): Run[][] {
   const arcs = percent === null ? [] : stretches(percent, at)
   const page = channels(PALETTES[tone].page)
   const TRACK = PALETTES[tone].track

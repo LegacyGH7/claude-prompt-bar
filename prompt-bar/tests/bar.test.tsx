@@ -4,7 +4,8 @@ import { grew, lost } from '../hooks/fix'
 import { STEPS, TICK_MS } from '../hooks/bar'
 import { BLEED, CARD, card, chips, efforts, fit, hit, layout, LIFT, MODELS, offers, PAD, PALETTES, PANEL, RING, ringRows, ROWS, START, version, WIDER } from '../hooks/float'
 import { cell, CONTEXT, GREEN, left, LIMIT, line, RED, ring, share, stretches, YELLOW } from '../hooks/gauge'
-import { ask, clean, parts } from '../hooks/master'
+import { ask, clean, isCut, parts, same } from '../hooks/master'
+import { fell, rose, stand } from '../hooks/stand'
 
 const BAND = {
   plugin: 'prompt-bar',
@@ -185,6 +186,40 @@ for (const surface of SURFACES) {
       expect(await lit(ui)).toEqual(['undo-fix'])
       await ui.press({ key: 'undo-fix' })
       expect(w.draft).toBe('teh page')
+      expect(await lit(ui)).toEqual([])
+      await ui.unmount()
+    })
+
+    test('Master prompt says so when it left the draft alone, and a second press rewrites it anyway', async ($, on) => {
+      mock.clock(on)
+      const w = world(on, { draft: 'yes' })
+      const ui = await $.ui.mount({ ...BAND, surface })
+      w.answer = () => ({ isAnswered: true, text: '<kept>It is a reply, with nothing in it to deepen.</kept>', usage: {} })
+      await ui.press({ key: 'master' })
+      expect(w.draft).toBe('yes')
+      expect(w.toasts.at(-1)).toContain('left your draft as it is: It is a reply')
+      expect(w.toasts.at(-1)).toContain('Press it again')
+      // A toast is gone in seconds: the chat keeps the same word.
+      expect(w.logs.at(-1)).toContain('did not rewrite your draft')
+      expect(await lit(ui)).toEqual([])
+      expect(w.calls.at(-1)!.prompt).not.toContain('pressed again')
+      w.answer = () => ({ isAnswered: true, text: '<prompt>\nYes: go ahead and build it, then show me it working.\n</prompt>', usage: {} })
+      await ui.press({ key: 'master' })
+      expect(w.calls.at(-1)!.prompt).toContain('The person pressed again.')
+      expect(w.draft).toBe('Yes: go ahead and build it, then show me it working.')
+      expect(await lit(ui)).toEqual(['undo-master'])
+      await ui.unmount()
+    })
+
+    test('a Master prompt that comes back the same as the draft is not called a rewrite', async ($, on) => {
+      mock.clock(on)
+      const w = world(on, { draft: 'Concept C' })
+      const ui = await $.ui.mount({ ...BAND, surface })
+      w.answer = () => ({ isAnswered: true, text: '<prompt>\nconcept  c\n</prompt>', usage: {} })
+      await ui.press({ key: 'master' })
+      expect(w.draft).toBe('Concept C')
+      expect(w.toasts.at(-1)).toContain('came back the same as your draft')
+      expect(w.toasts.join(' ')).not.toContain('is in the box')
       expect(await lit(ui)).toEqual([])
       await ui.unmount()
     })
@@ -626,6 +661,40 @@ test('with the frame off the desktop bar draws no row and floats as wide as the 
   expect(await ui.findAll({ type: 'Svg' })).toEqual([])
   expect(await ui.findAll({ type: 'Button' })).toEqual([])
   await ui.unmount()
+})
+
+// The app's own fault report cannot be raised from a test, and a test's copy of stand.ts is not the mod's: the two
+// render hooks that read it are checked by hand in the app.
+test('a ring is worked out once for its number: the app redraws the bar whenever the chat moves', () => {
+  const first = ringRows(41, CONTEXT)
+  expect(ringRows(41, CONTEXT)).toBe(first)
+  expect(ringRows(42, CONTEXT)).not.toBe(first)
+  expect(ringRows(41, CONTEXT, 'light')).not.toBe(first)
+})
+
+test('a reply cut off half way is told from a whole one and from one without tags', () => {
+  expect(isCut('<notes>\n1. x\n</notes>\n<prompt>\nBuild the')).toBe(true)
+  expect(isCut('<notes>\n1. A pro would')).toBe(true)
+  expect(isCut('<notes>\n1. x\n</notes>\n<prompt>\nBuild it.\n</prompt>')).toBe(false)
+  expect(isCut('Build it.')).toBe(false)
+})
+
+test('the model sees the end of a long answer, where its options stand', () => {
+  const asked = ask('Concept C', [{ role: 'assistant', text: `${'talk '.repeat(900)}Which one: A, B or C?` }])
+  expect(asked).toContain('Which one: A, B or C?')
+  expect(asked.length).toBeLessThan(2600)
+})
+
+test('only the bar\'s own drawings count as its fault, and after three the framed bar stays', () => {
+  try {
+    expect(fell('hooks/other.tsx')).toBeUndefined()
+    expect(stand.isDown).toBe(false)
+    expect([fell('hooks/bar.tsx'), fell('hooks/side.tsx'), fell('hooks/bar.tsx'), fell('hooks/bar.tsx')]).toEqual([true, true, true, false])
+    expect(stand.isDown).toBe(true)
+  } finally {
+    rose()
+    stand.faults = 0
+  }
 })
 
 test('the floating bar presses its own buttons: Fix Text, its Undo, and the fold arrow', FLOAT, async ($, on) => {
