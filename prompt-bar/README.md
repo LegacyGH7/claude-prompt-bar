@@ -2,7 +2,7 @@
 
 One bar above the Claude Code prompt box, in the terminal, the Desktop app's Code tab and VS Code. In a narrow window it shortens, then wraps; nothing gets cut off.
 
-- Rings: how full the context window is, and how much of the 5-hour and 7-day limits is used. They fill green, then yellow, then red: context from 60% and 80%, the two limits from 70% and 90%. A dash means Claude Code has no number yet.
+- Rings: how full the context window is, and how much of the 5-hour and 7-day limits is used. They fill green, then yellow, then red: context from 60% and 80%, the two limits from 70% and 90%. A dash means Claude Code has no number yet. In a narrow bar "context" is written "ctx", so every ring keeps a name.
 - Prompt cache: `warm` with the minutes left, or `cold`. The line above it is as long as the time left: green, yellow from 25 minutes, red from 10. The time comes from Claude Code itself.
 - **Fix Text**: fixes spelling and grammar and splits several requests into clear points. Adds nothing. If a link, path, number or piece of code would change, your draft stays as it is.
 - **Master prompt**: rewrites the draft into a deeper prompt (what a pro would add, where to start, which tools, how to prove it) and puts it back for you to read. Four short notes on that appear in the chat and are not sent.

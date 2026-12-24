@@ -2,7 +2,7 @@ import type { EngineInterface, ModelEffort, Register, RenderSurface } from 'clau
 
 import { askFix, FIX_SYSTEM, grew, lost } from './fix'
 import { cell, CELLS, chevron, CONTEXT, DIVIDER, FOLD_HEIGHT, FOLD_WIDTH, level, LIMIT, line, LINE_HEIGHT, LINE_WIDTH, type Marks, ring, share, UNDO_SIZE, undoSquare } from './gauge'
-import { BLEED, type Chooser, EFFORTS, efforts, fit, type FloatProps, LIFT, offers, PAD, ROWS, START, type Tone, WIDER } from './float'
+import { BLEED, brief, type Chooser, EFFORTS, efforts, fit, type FloatProps, LIFT, offers, PAD, ROWS, START, type Tone, WIDER } from './float'
 import { ask, clean, parts, SYSTEM } from './master'
 import { apply, check, load } from './update'
 
@@ -16,11 +16,13 @@ const UPDATE_COLUMNS = { long: 20, short: 13 } // what the Update button takes o
 // On the other surfaces what still does not fit wraps to another line: nothing is cut.
 // VS Code and the phones count columns of a proportional font, so their numbers are their own: measured
 // with VS Code's styles, one line takes 98 columns with every word, 91 without the two, 74 with short labels.
+// Without the two words the first ring says "ctx", which takes BRIEF columns more: the long labels need those too.
+const BRIEF = 4
 const FIT = {
   terminal: { words: 84, labels: 0, lines: 0, one: 0 },
-  desktop: { words: 98, labels: 92, lines: 76, one: 71 },
-  vscode: { words: 99, labels: 91, lines: 0, one: 0 },
-  mobile: { words: 99, labels: 91, lines: 0, one: 0 },
+  desktop: { words: 98, labels: 92 + BRIEF, lines: 76, one: 71 },
+  vscode: { words: 99, labels: 91 + BRIEF, lines: 0, one: 0 },
+  mobile: { words: 99, labels: 91 + BRIEF, lines: 0, one: 0 },
 } as const
 
 // The side chat button, in cells of the app's code font (16 pixels to a row): the bar is 68 pixels tall.
@@ -452,8 +454,14 @@ export const register: Register = (on, options) => {
         </Button>
       )
     }
-    // "5h" and "7d" stay at any width: without them the rings are unnamed numbers.
-    const word = (name: string) => (isRoomy || name.length < 3 ? <Text dimColor> {name}</Text> : '')
+    // Every ring keeps a name: "context" is "ctx" where the word has no room, and "5h" and "7d" stay at any width.
+    // The desktop app's one line has no room for "ctx" at its narrowest, where the dividers go too.
+    const hasBrief = !isDesktop || room >= FIT.desktop.lines + BRIEF
+    const word = (name: string) => {
+      const said = isRoomy ? name : hasBrief || name.length < 3 ? brief(name) : ''
+
+      return said === '' ? '' : <Text dimColor> {said}</Text>
+    }
     const labelOf = (job: Job) => (working === job ? (isTight ? SHORT_BUSY : BUSY)[job] : (isTight ? SHORT : NAME)[job])
     // VS Code and the phones fill every button: there the lesser ones are outlined, so one stands out.
     const isFilled = e.surface === 'vscode' || e.surface === 'mobile'

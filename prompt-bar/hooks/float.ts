@@ -308,7 +308,10 @@ function round(n: number) {
   return Math.round(n * 100) / 100
 }
 
-function place(props: FloatProps, hasWords: boolean, isShort: boolean, hasCache = true, isNamed = false) {
+/** What a ring is called where its whole name has no room: "context" is "ctx". A name of two letters is its own. */
+export const brief = (name: string) => (name.length < 3 ? name : name === 'context' ? 'ctx' : '')
+
+function place(props: FloatProps, hasWords: boolean, isShort: boolean, hasCache = true, isNamed = false, hasBrief = true) {
   const pieces: Piece[] = []
   let x = BLEED
   const put = (piece: Loose, gap: number) => {
@@ -333,8 +336,9 @@ function place(props: FloatProps, hasWords: boolean, isShort: boolean, hasCache 
   }
   props.gauges.forEach((gauge, i) => {
     if (i > 0) put({ kind: 'divider', width: 0.3 }, GAP)
-    // "5h" and "7d" stay at any width: without them the rings are unnamed numbers.
-    const word = hasWords || gauge.name.length < 3 ? ` ${gauge.name}` : ''
+    // Every ring keeps a name: "ctx", "5h" and "7d". Without one a ring is an unnamed number.
+    const name = hasWords ? gauge.name : hasBrief || gauge.name.length < 3 ? brief(gauge.name) : ''
+    const word = name === '' ? '' : ` ${name}`
     put({ kind: 'gauge', width: RING_ROOM + 0.3 + gauge.shown.length + word.length, gauge, word }, GAP)
   })
   if (hasCache) {
@@ -364,18 +368,23 @@ function place(props: FloatProps, hasWords: boolean, isShort: boolean, hasCache 
 }
 
 /**
- * The bar's pieces from left to right: a number to each ring, "5h" and "7d" beside theirs, and the time left under
- * the cache line. As it narrows it gives up the chooser's words, then the long labels, then the cache
- * line; narrower still, its right end is cut.
+ * The bar's pieces from left to right: a number to each ring, "ctx", "5h" and "7d" beside theirs, and the time left
+ * under the cache line. As it narrows it gives up the chooser's words, then the long labels, then "ctx", then the
+ * cache line; narrower still, its right end is cut.
  */
 export function layout(props: FloatProps) {
-  const tries = [() => place(props, false, false, true, true), () => place(props, false, false), () => place(props, false, true)]
+  const tries = [
+    () => place(props, false, false, true, true),
+    () => place(props, false, false),
+    () => place(props, false, true),
+    () => place(props, false, true, true, false, false),
+  ]
   for (const one of tries) {
     const placed = one()
     if (placed.isFitting) return placed.pieces
   }
 
-  return place(props, false, true, false).pieces
+  return place(props, false, true, false, false, false).pieces
 }
 
 /** Which piece a press at this cell lands on. The fold arrow takes the bar's whole height, a button its own rows. */

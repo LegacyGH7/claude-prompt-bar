@@ -428,7 +428,7 @@ const at = async ($: any, surface: string, bodyColumns: number) => {
 }
 
 for (const [surface, wide, middle, narrow] of [
-  ['desktop', 100, 94, 60],
+  ['desktop', 100, 96, 60],
   ['vscode', 110, 95, 45],
   ['mobile', 110, 95, 45],
 ] as const) {
@@ -440,7 +440,9 @@ for (const [surface, wide, middle, narrow] of [
     expect(big.labels).toContain('Master prompt')
     expect(big.drawn).toContain('"width":114')
     const some = await at($, surface, middle)
-    expect(some.texts).toContain('12%')
+    // Without the word, the first ring still has a name.
+    expect(some.texts).toContain('12% ctx')
+    expect(some.texts).not.toContain('12% context')
     expect(some.texts).toContain('74% 5h')
     expect(some.texts).toContain('warm 53m')
     expect(some.labels).toContain('Master prompt')
@@ -456,11 +458,15 @@ for (const [surface, wide, middle, narrow] of [
 test('desktop keeps one line and one height from 71 columns up, whatever it is doing', async ($, on) => {
   mock.clock(on)
   world(on)
-  for (const columns of [71, 75, 76, 91, 92, 97, 98, 120]) {
-    const { drawn, labels } = await at($, 'desktop', columns)
+  for (const columns of [71, 75, 76, 79, 80, 91, 95, 96, 97, 98, 120]) {
+    const { drawn, labels, texts } = await at($, 'desktop', columns)
     expect(drawn).not.toContain('"flexWrap":"wrap"')
     expect(drawn).toContain('"height":2,')
-    expect(labels).toContain(columns < 92 ? 'Master' : 'Master prompt')
+    expect(labels).toContain(columns < 96 ? 'Master' : 'Master prompt')
+    // The first ring is "context" with room for it, "ctx" under that, and a bare number only at the narrowest.
+    expect(texts.includes('12% context')).toBe(columns >= 98)
+    expect(texts.includes('12% ctx')).toBe(columns >= 80 && columns < 98)
+    expect(texts.includes('12%')).toBe(columns < 80)
     expect(drawn.includes('cache heat')).toBe(columns >= 76)
   }
   expect((await at($, 'desktop', 70)).drawn).toContain('"flexWrap":"wrap"')
@@ -689,9 +695,9 @@ describe('the floating bar lays itself out in cells', () => {
   })
 
   test('it gives up the long labels first, then the cache line, and keeps the three dividers', () => {
-    // A number to each ring, "5h" and "7d" beside theirs, and the time left under the cache line: no more words.
+    // A number to each ring, "ctx", "5h" and "7d" beside theirs, and the time left under the cache line: no more words.
     const plain = text(layout(props(110)))
-    expect(plain).toContain('|100%|')
+    expect(plain).toContain('|100% ctx|')
     expect(plain).not.toContain('context')
     expect(plain).not.toContain('cache')
     expect(plain).toContain('100% 5h')
@@ -700,6 +706,11 @@ describe('the floating bar lays itself out in cells', () => {
     expect(text(layout(props(83)))).toContain('|Master')
     expect(text(layout(props(83)))).not.toContain('Master prompt')
     for (const columns of [110, 95, 83]) expect(layout(props(columns)).filter(one => one.kind === 'divider').length).toBe(3)
+    // "ctx" stays as the chooser's words and the long labels go, and is given up just before the cache line.
+    for (const columns of [110, 100, 95, 86]) expect(text(layout(props(columns)))).toContain('|100% ctx|')
+    for (const columns of [85, 83, 68]) expect(text(layout(props(columns)))).toContain('|100%|')
+    expect(layout(props(83)).map(one => one.kind)).toContain('cache')
+    expect(text(layout(props(68)))).toContain('100% 5h')
     // Narrower still, the cache line goes, and its divider with it.
     expect(layout(props(68)).map(one => one.kind)).not.toContain('cache')
     expect(layout(props(68)).filter(one => one.kind === 'divider').length).toBe(2)

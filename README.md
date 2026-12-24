@@ -38,7 +38,7 @@ It fixes what you wrote and doesn't add requests of its own.
 
 | On the bar | What it does |
 |---|---|
-| context | how full the current chat is |
+| context (ctx when the bar is narrow) | how full the current chat is |
 | 5h and 7d | how much of your usage limits you've used |
 | cache | minutes left before the prompt cache goes cold |
 | Master prompt | rewrites your draft into a deeper prompt; its model and reasoning level are options |
