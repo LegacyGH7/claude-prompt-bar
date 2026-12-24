@@ -1,6 +1,6 @@
 {
   "name": "prompt-bar",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "author": {
     "name": "Prompt Bar"
   },
@@ -11,8 +11,8 @@
     "model": {
       "type": "string",
       "title": "Master prompt model",
-      "description": "The model that rewrites your draft when you press Master prompt. opus, sonnet and haiku follow the newest of each; a claude- name keeps that one version.",
-      "default": "opus",
+      "description": "The model that rewrites your draft when you press Master prompt: Fable 5.2 unless you choose another. opus, sonnet and haiku follow the newest of each; a claude- name keeps that one version.",
+      "default": "claude-fable-5-2",
       "options": [
         "opus",
         "sonnet",
@@ -50,8 +50,8 @@
     "fixModel": {
       "type": "string",
       "title": "Fix Text model",
-      "description": "The model that corrects your draft when you press Fix Text. Sonnet is quick and enough for spelling and grammar; a larger model is slower and uses more of your limits.",
-      "default": "sonnet",
+      "description": "The model that corrects your draft when you press Fix Text: Opus 5.6 unless you choose another. Sonnet or Haiku is quicker and uses less of your limits.",
+      "default": "claude-opus-5-6",
       "options": [
         "opus",
         "sonnet",

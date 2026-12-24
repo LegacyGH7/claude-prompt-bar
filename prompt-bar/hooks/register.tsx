@@ -2,7 +2,7 @@ import type { EngineInterface, ModelEffort, Register, RenderSurface } from 'clau
 
 import { askFix, FIX_SYSTEM, grew, lost } from './fix'
 import { cell, CELLS, chevron, CONTEXT, DIVIDER, FOLD_HEIGHT, FOLD_WIDTH, level, LIMIT, line, LINE_HEIGHT, LINE_WIDTH, type Marks, ring, share, UNDO_SIZE, undoSquare } from './gauge'
-import { BLEED, type FloatProps, PAD, ROWS, START, WIDER } from './float'
+import { BLEED, type Chooser, EFFORTS, type FloatProps, MODELS, PAD, PANEL, ROWS, START, WIDER } from './float'
 import { ask, clean, parts, SYSTEM } from './master'
 import { apply, check, load } from './update'
 
@@ -44,6 +44,7 @@ let ticking: { cancel: () => void } | undefined
 let latest: string | undefined // the released version that is ahead of this copy
 let updating = false
 let isInstalled = false // the update is on disk, and this session cannot reload it
+let isChoosing = false // the floating bar's chooser of models is open
 let bandColumns: number | undefined // the width the app gives the bar's row: the message box's, less the frame's padding
 
 async function keep($: EngineInterface, surface: RenderSurface, text: string, why: string) {
@@ -73,7 +74,15 @@ async function rewrite($: EngineInterface, surface: RenderSurface, job: Job, mod
     }
     $.ui.invalidate('ui.render')
     const reply = await (job === 'fix'
-      ? $.model.complete({ model, system: FIX_SYSTEM, prompt: askFix(draft), maxTokens: 8000, effort: 'low', timeoutMs: 60_000 })
+      ? $.model.complete({
+          model,
+          system: FIX_SYSTEM,
+          prompt: askFix(draft),
+          // Thinking spends from the same cap.
+          maxTokens: effort === 'low' ? 8000 : 32_000,
+          effort,
+          timeoutMs: effort === 'low' ? 60_000 : 180_000,
+        })
       : $.model.complete({
           model,
           system: SYSTEM,
@@ -176,11 +185,29 @@ async function update($: EngineInterface, surface: RenderSurface) {
   }
 }
 
+type Defaults = { fix: { model: string; effort: string }; master: { model: string; effort: string } }
+
+// What the floating bar's chooser has set, over the plugin's options: it is remembered from chat to chat.
+async function choices($: EngineInterface, defaults: Defaults): Promise<Defaults> {
+  const kept = async (key: string, or: string, among: readonly { id: string }[]) => {
+    const value = await $.store.get(key)
+
+    return typeof value === 'string' && among.some(one => one.id === value) ? value : or
+  }
+
+  return {
+    fix: { model: await kept('fix.model', defaults.fix.model, MODELS), effort: await kept('fix.effort', defaults.fix.effort, EFFORTS) },
+    master: { model: await kept('master.model', defaults.master.model, MODELS), effort: await kept('master.effort', defaults.master.effort, EFFORTS) },
+  }
+}
+
 // The bar with no frame: what it shows and how wide it is. It stands on the message box's top edge, as wide as
 // the box, with Side chat at its right.
-async function floating($: EngineInterface, room: { maxColumns: number; floatColumns: number }) {
+async function floating($: EngineInterface, room: { maxColumns: number; floatColumns: number }, defaults: Defaults) {
   if (bandColumns === undefined) return undefined
   const isShut = (await $.store.get('shut')) === true
+  if (isShut) isChoosing = false
+  const chooser: Chooser = { isOpen: isChoosing, ...(await choices($, defaults)) }
   const { context, rateLimits, promptCache } = await $.session.usage()
   const now = await $.clock.now()
   const used = (kind: string) => rateLimits.find(limit => limit.kind === kind)?.percentUsed
@@ -210,18 +237,20 @@ async function floating($: EngineInterface, room: { maxColumns: number; floatCol
       : isInstalled
         ? { long: `✓ ${latest} in a new chat`, short: '✓ new chat', isNote: true }
         : { long: updating ? 'Updating…' : `↑ Update to ${latest}`, short: updating ? 'Updating…' : '↑ Update', isNote: false },
+    chooser,
   }
 
-  return { props, wide, beside, hasSide }
+  return { props, wide, beside, hasSide, rows: ROWS + (chooser.isOpen ? PANEL.rows : 0) }
 }
 
 export const register: Register = (on, options) => {
   const setting = (value: unknown, or: string) => (typeof value === 'string' && value !== '' ? value : or)
-  const model = setting(options.model, 'opus')
-  const fixModel = setting(options.fixModel, 'sonnet')
+  const model = setting(options.model, 'claude-fable-5-2')
+  const fixModel = setting(options.fixModel, 'claude-opus-5-6')
   const effort = setting(options.effort, 'medium') as ModelEffort
   // With the frame off, the desktop app's bar leaves the row the app frames and floats above the message box.
   const isFloating = options.frame === false
+  const defaults: Defaults = { fix: { model: fixModel, effort: 'low' }, master: { model, effort } }
   on('session.start', ($, e, next) => {
     // Only the minutes move by themselves; this redraws the bar and asks no model.
     ticking?.cancel()
@@ -253,10 +282,10 @@ export const register: Register = (on, options) => {
   // Hung from the top edge of the bar, so it stays level with it when the prompt box grows.
   on('ui.render', { component: 'BesidePrompt' }, async ($, e, next) => {
     if (e.surface === 'desktop' && isFloating) {
-      const bar = await floating($, e.props)
+      const bar = await floating($, e.props, defaults)
       if (bar === undefined) return next(e)
       const { Box, Client } = $.ui.resolve(e)
-      const { props, wide, beside, hasSide } = bar
+      const { props, wide, beside, hasSide, rows } = bar
 
       // What floats from the cell counts from where the cell starts, a little right of the message box: the bar
       // starts its own width to the left of the box's right edge, so its ends stand on the box's own.
@@ -264,8 +293,8 @@ export const register: Register = (on, options) => {
 
       return (
         <Box width={0} height={0}>
-          <Box position="absolute" anchor="above" left={cells(-wide - START)} bottom={0} width={cells(wide + START + beside)} height={ROWS} flexDirection="row">
-            <Client key="bar" module="./bar.tsx" props={props} width={props.columns} height={ROWS} />
+          <Box position="absolute" anchor="above" left={cells(-wide - START)} bottom={0} width={cells(wide + START + beside)} height={rows} flexDirection="row" alignItems="flex-end">
+            <Client key="bar" module="./bar.tsx" props={props} width={props.columns} height={rows} />
             {hasSide && <Box width={cells(START + SIDE.gap)} />}
             {hasSide && <Client key="side" module="./side.tsx" width={SIDE.columns} height={ROWS} />}
           </Box>
@@ -292,8 +321,21 @@ export const register: Register = (on, options) => {
       if (press === 'fold') {
         await $.store.set('shut', (await $.store.get('shut')) !== true)
         $.ui.invalidate('ui.render')
-      } else if (press === 'fix') await rewrite($, 'desktop', 'fix', fixModel, effort)
-      else if (press === 'master') await rewrite($, 'desktop', 'master', model, effort)
+      } else if (press === 'chooser' || press === 'chooser-shut') {
+        isChoosing = press === 'chooser'
+        $.ui.invalidate('ui.render')
+      } else if (press?.startsWith('pick:')) {
+        // A chip of the chooser: "pick:fix:model:opus". Only what the chooser offers is kept.
+        const [, job, kind, id] = press.split(':')
+        const offered = kind === 'model' ? MODELS : kind === 'effort' ? EFFORTS : []
+        if ((job === 'fix' || job === 'master') && id !== undefined && offered.some(one => one.id === id)) {
+          await $.store.set(`${job}.${kind}`, id)
+          $.ui.invalidate('ui.render')
+        }
+      } else if (press === 'fix' || press === 'master') {
+        const chosen = (await choices($, defaults))[press]
+        await rewrite($, 'desktop', press, chosen.model, chosen.effort as ModelEffort)
+      }
       else if (press === 'undo-fix') await undo($, 'fix')
       else if (press === 'undo-master') await undo($, 'master')
       else if (press === 'update') await update($, 'desktop')
@@ -465,7 +507,7 @@ export const register: Register = (on, options) => {
               label={labelOf('fix')}
               dimColor={isFilled}
               hotkey={hotkey('f')}
-              onPress={press => rewrite($, press.surface, 'fix', fixModel, effort)}
+              onPress={press => rewrite($, press.surface, 'fix', fixModel, 'low')}
             />
           </Box>
           <Box flexDirection="row" flexWrap="nowrap" alignItems="center" gap={isTerminal ? 1 : 0.75}>

@@ -28,7 +28,9 @@ export const BLEED = 1.5
 /** Where the spot beside the message box starts, in cells right of the box's edge: measured in the app, 10 pixels. */
 export const START = 1.4
 
-const GAP = 1.1
+const GAP = 1.1 // between a reading and the divider beside it
+/** From a ring's left edge to its number. */
+export const RING_ROOM = 3.2
 const EDGE = 0 // the bar's ends stand on the message box's own edges
 
 /** A ring's side in pixels: one row of the code font. */
@@ -114,6 +116,56 @@ export const chevronRows = (isShut: boolean, color = MARK): Run[][] =>
 
 export type Gauge = { name: string; shown: string; percent: number | null; at: Marks; color: string | null }
 export type Label = { long: string; short: string }
+
+/** The models the chooser offers: the newest of each family. */
+export const MODELS = [
+  { name: 'Fable', id: 'claude-fable-5-2' },
+  { name: 'Opus', id: 'opus' },
+  { name: 'Sonnet', id: 'sonnet' },
+  { name: 'Haiku', id: 'haiku' },
+] as const
+export const EFFORTS = [
+  { name: 'low', id: 'low' },
+  { name: 'med', id: 'medium' },
+  { name: 'high', id: 'high' },
+  { name: 'xhigh', id: 'xhigh' },
+  { name: 'max', id: 'max' },
+] as const
+/** The family a model belongs to, whichever version of it is set: "claude-opus-5-6" is Opus. */
+export const family = (model: string) => MODELS.find(one => model.toLowerCase().includes(one.name.toLowerCase()))?.name ?? model
+
+export type Choice = { model: string; effort: string }
+export type Chooser = { isOpen: boolean; fix: Choice; master: Choice }
+
+/** The chooser's panel, which opens above the bar's right end: a row for Fix Text and a row for Master prompt. */
+export const PANEL = { rows: 3.9, height: 3.6, row: 1.3, pad: 0.4, between: 0.2, name: 14 }
+export type Chip = { id: string; x: number; y: number; width: number; label: string; isChosen: boolean }
+
+/** Where each chip of the panel stands, counted from the panel's own corner, and how wide the panel is. */
+export function chips(chooser: Chooser): { chips: Chip[]; width: number; names: { label: string; y: number }[]; divider: number } {
+  const all: Chip[] = []
+  const names: { label: string; y: number }[] = []
+  let width = 0
+  let divider = 0 // where the line between the models and the efforts stands
+  ;(['fix', 'master'] as const).forEach((job, i) => {
+    const y = PANEL.pad + i * (PANEL.row + PANEL.between)
+    names.push({ label: job === 'fix' ? 'Fix Text' : 'Master prompt', y })
+    let x = 1 + PANEL.name
+    for (const one of MODELS) {
+      all.push({ id: `pick:${job}:model:${one.id}`, x: round(x), y, width: one.name.length + 2, label: one.name, isChosen: family(chooser[job].model) === one.name })
+      x += one.name.length + 2 + 0.3
+    }
+    divider = round(x + 0.45)
+    x += 1.2
+    for (const one of EFFORTS) {
+      all.push({ id: `pick:${job}:effort:${one.id}`, x: round(x), y, width: one.name.length + 2, label: one.name, isChosen: chooser[job].effort === one.id })
+      x += one.name.length + 2 + 0.3
+    }
+    width = Math.max(width, x + 0.7)
+  })
+
+  return { chips: all, width: round(width), names, divider }
+}
 export type FloatProps = {
   columns: number
   isShut: boolean
@@ -123,6 +175,7 @@ export type FloatProps = {
   master: Label
   lit: 'fix' | 'master' | null
   update: (Label & { isNote: boolean }) | null
+  chooser: Chooser
 }
 
 export type Piece =
@@ -133,12 +186,15 @@ export type Piece =
   | { kind: 'undo'; id: string; x: number; width: number; isLit: boolean }
   | { kind: 'button'; id: string; x: number; width: number; label: string }
   | { kind: 'note'; x: number; width: number; label: string }
+  | { kind: 'chooser'; id: 'chooser'; x: number; width: number; label: string }
 
 type Loose = Piece extends infer One ? (One extends Piece ? Omit<One, 'x'> : never) : never
 
-const round = (n: number) => Math.round(n * 100) / 100
+function round(n: number) {
+  return Math.round(n * 100) / 100
+}
 
-function place(props: FloatProps, hasWords: boolean, isShort: boolean, hasCache = true) {
+function place(props: FloatProps, hasWords: boolean, isShort: boolean, hasCache = true, isNamed = false) {
   const pieces: Piece[] = []
   let x = BLEED
   const put = (piece: Loose, gap: number) => {
@@ -165,7 +221,7 @@ function place(props: FloatProps, hasWords: boolean, isShort: boolean, hasCache 
     if (i > 0) put({ kind: 'divider', width: 0.3 }, GAP)
     // "5h" and "7d" stay at any width: without them the rings are unnamed numbers.
     const word = hasWords || gauge.name.length < 3 ? ` ${gauge.name}` : ''
-    put({ kind: 'gauge', width: 3.5 + gauge.shown.length + word.length, gauge, word }, GAP)
+    put({ kind: 'gauge', width: RING_ROOM + 0.3 + gauge.shown.length + word.length, gauge, word }, GAP)
   })
   if (hasCache) {
     put({ kind: 'divider', width: 0.3 }, GAP)
@@ -177,9 +233,12 @@ function place(props: FloatProps, hasWords: boolean, isShort: boolean, hasCache 
 
   const right: [Loose, number][] = []
   const one = notice()
-  if (one !== undefined) right.push([one, GAP])
+  if (one !== undefined) right.push([one, 1.1])
+  // The chooser says what it sets while there is room, and is a small mark otherwise.
+  const chosen = isNamed ? 'Model/Effort' : '≡'
+  right.push([{ kind: 'chooser', id: 'chooser', width: chosen.length + 2, label: chosen }, 0.8])
   right.push([{ kind: 'undo', id: 'undo-fix', width: 3.2, isLit: props.lit === 'fix' }, 0.6])
-  right.push([{ kind: 'button', id: 'fix', width: said(props.fix).length + 3, label: said(props.fix) }, GAP])
+  right.push([{ kind: 'button', id: 'fix', width: said(props.fix).length + 3, label: said(props.fix) }, 1.1])
   right.push([{ kind: 'undo', id: 'undo-master', width: 3.2, isLit: props.lit === 'master' }, 0.6])
   right.push([{ kind: 'button', id: 'master', width: said(props.master).length + 3, label: said(props.master) }, 0])
   const wide = right.reduce((sum, [piece, gap]) => sum + piece.width + gap, 0)
@@ -192,10 +251,11 @@ function place(props: FloatProps, hasWords: boolean, isShort: boolean, hasCache 
 
 /**
  * The bar's pieces from left to right: a number to each ring, "5h" and "7d" beside theirs, and the time left under
- * the cache line. As it narrows it gives up the long labels, then the cache line; narrower still, its right end is cut.
+ * the cache line. As it narrows it gives up the chooser's words, then the long labels, then the cache
+ * line; narrower still, its right end is cut.
  */
 export function layout(props: FloatProps) {
-  const tries = [() => place(props, false, false), () => place(props, false, true)]
+  const tries = [() => place(props, false, false, true, true), () => place(props, false, false), () => place(props, false, true)]
   for (const one of tries) {
     const placed = one()
     if (placed.isFitting) return placed.pieces

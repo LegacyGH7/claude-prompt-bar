@@ -1,7 +1,8 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
 
 import { grew, lost } from '../hooks/fix'
-import { BLEED, hit, layout, PAD, RING, ringRows, ROWS, START, WIDER } from '../hooks/float'
+import { STEPS, TICK_MS } from '../hooks/bar'
+import { BLEED, chips, hit, layout, PAD, PANEL, RING, ringRows, ROWS, START, WIDER } from '../hooks/float'
 import { cell, CONTEXT, GREEN, left, LIMIT, line, RED, ring, share, stretches, YELLOW } from '../hooks/gauge'
 import { ask, clean, parts } from '../hooks/master'
 
@@ -143,7 +144,7 @@ for (const surface of SURFACES) {
       expect(await lit(ui)).toEqual([])
       await ui.press({ key: 'master' })
       expect(w.calls.length).toBe(1)
-      expect(w.calls[0]!.model).toBe('opus')
+      expect(w.calls[0]!.model).toBe('claude-fable-5-2')
       expect(w.calls[0]!.prompt).toContain('make a landing page')
       expect(w.calls[0]!.prompt).toContain('It is for my bakery')
       expect(w.draft).toBe('Build an outstanding landing page.')
@@ -154,7 +155,7 @@ for (const surface of SURFACES) {
       await ui.unmount()
     })
 
-    test('Fix Text tidies the draft with the small model and sends only the draft', async ($, on) => {
+    test('Fix Text tidies the draft with its own model and sends only the draft', async ($, on) => {
       mock.clock(on)
       const w = world(on, { draft: 'fix teh menu and make the button 20px', answer: () => ({ isAnswered: true, text: '1. Fix the menu.\n2. Make the button 20px.', usage: {} }) })
       const ui = await $.ui.mount({ ...BAND, surface })
@@ -163,7 +164,7 @@ for (const surface of SURFACES) {
       expect((await ui.find({ key: 'fix' }))?.text).toContain('Fix Text')
       await ui.press({ key: 'fix' })
       expect(w.calls.length).toBe(1)
-      expect(w.calls[0]!.model).toBe('sonnet')
+      expect(w.calls[0]!.model).toBe('claude-opus-5-6')
       expect(w.calls[0]!.prompt).not.toContain('bakery')
       expect(w.draft).toBe('1. Fix the menu.\n2. Make the button 20px.')
       await ui.unmount()
@@ -672,6 +673,7 @@ describe('the floating bar lays itself out in cells', () => {
     master: { long: 'Master prompt', short: 'Master' },
     lit: null,
     update: null,
+    chooser: { isOpen: false, fix: { model: 'claude-opus-5-6', effort: 'low' }, master: { model: 'claude-fable-5-2', effort: 'medium' } },
     ...over,
   }) as any
   const text = (pieces: any[]) => pieces.map(one => one.label ?? `${one.gauge?.shown ?? ''}${one.word ?? ''}`).join('|')
@@ -751,6 +753,35 @@ describe('the floating bar lays itself out in cells', () => {
     expect(at(full, 2, 8)).toBe(YELLOW)
   })
 
+  test('the chooser says Model/Effort while there is room, and is a small mark otherwise', () => {
+    const named = layout(props(125)).find(one => one.kind === 'chooser') as any
+    expect(named.label).toBe('Model/Effort')
+    const small = layout(props(100)).find(one => one.kind === 'chooser') as any
+    expect(small.label).toBe('≡')
+    // It stands just left of Fix Text's Undo.
+    const kinds = layout(props(125)).map((one: any) => one.id ?? one.kind)
+    expect(kinds.indexOf('chooser')).toBe(kinds.indexOf('undo-fix') - 1)
+  })
+
+  test('the panel is two rows of chips, the chosen ones marked, none on another', () => {
+    const panel = chips({ isOpen: true, fix: { model: 'claude-opus-5-6', effort: 'low' }, master: { model: 'claude-fable-5-2', effort: 'medium' } })
+    expect(panel.names.map(one => one.label)).toEqual(['Fix Text', 'Master prompt'])
+    expect(panel.chips.filter(one => one.isChosen).map(one => one.id)).toEqual(['pick:fix:model:opus', 'pick:fix:effort:low', 'pick:master:model:claude-fable-5-2', 'pick:master:effort:medium'])
+    for (const name of panel.names) {
+      const row = panel.chips.filter(one => one.y === name.y)
+      expect(row.length).toBe(9)
+      row.forEach((one, i) => i > 0 && expect(one.x).toBeGreaterThanOrEqual(row[i - 1]!.x + row[i - 1]!.width))
+      expect(row[row.length - 1]!.x + row[row.length - 1]!.width).toBeLessThanOrEqual(panel.width)
+    }
+    expect(PANEL.height).toBeLessThanOrEqual(PANEL.rows)
+    // One line stands between the models and the efforts, clear of the chips on both sides, in both rows.
+    for (const name of panel.names) {
+      const row = panel.chips.filter(one => one.y === name.y)
+      expect(panel.divider).toBeGreaterThan(row[3]!.x + row[3]!.width)
+      expect(panel.divider + 0.28).toBeLessThan(row[4]!.x)
+    }
+  })
+
   test('folded, only the arrow is left, with the update beside it', () => {
     expect(layout(props(BLEED + 2.5, { isShut: true })).map(one => one.kind)).toEqual(['fold'])
     const kinds = layout(props(30, { isShut: true, update: { long: '↑ Update to 0.6.0', short: '↑ Update', isNote: false } })).map(one => one.kind)
@@ -766,5 +797,54 @@ test('Fix Text uses the model its own setting names', { options: { fixModel: 'cl
   expect(w.calls.map(one => one.model)).toEqual(['claude-opus-5-6'])
   await ui.press({ key: 'master' })
   expect(w.calls.map(one => one.model)).toEqual(['claude-opus-5-6', 'claude-fable-5-2'])
+  await ui.unmount()
+})
+
+test('the chooser opens a panel above the bar, its chips set each button\'s model and effort, and it shuts again', { options: { frame: false, fixModel: 'claude-opus-5-6', model: 'claude-fable-5-2' } }, async ($, on) => {
+  mock.clock(on)
+  const w = world(on, { draft: 'teh sky is blue', answer: () => ({ isAnswered: true, text: 'the sky is blue', usage: {} }) })
+  const { ui, pieces } = await floated($)
+  const bar = async () => (await ui.find({ key: 'bar' })) as any
+  const click = async (x: number, y: number) => {
+    await ui.pointer({ type: 'down', x, y, button: 'left', in: 'bar' })
+    await ui.pointer({ type: 'up', x, y, button: 'left', in: 'bar' })
+    await ui.advance(TICK_MS * (STEPS + 3))
+  }
+  const at = (id: string) => middle(pieces, id)
+  expect((await bar()).props.props.chooser).toEqual({ isOpen: false, fix: { model: 'claude-opus-5-6', effort: 'low' }, master: { model: 'claude-fable-5-2', effort: 'medium' } })
+  expect((await bar()).props.height).toBe(ROWS)
+
+  // Open: the bar's region grows upward by the panel's rows, and the bar itself stays at the bottom.
+  await click(at('chooser').x, at('chooser').y)
+  expect((await bar()).props.props.chooser.isOpen).toBe(true)
+  expect((await bar()).props.height).toBe(ROWS + PANEL.rows)
+  const grown = ((await ui.findAll({ type: 'Box', in: 'bar' })) as any[]).find(one => one.key === 'panel')
+  expect(grown.props.height).toBe(PANEL.height)
+
+  // A chip is pressed where the panel shows it: over the bar's right end.
+  const panel = chips((await bar()).props.props.chooser)
+  const chip = async (id: string) => {
+    const one = panel.chips.find(each => each.id === id)!
+    await click((await bar()).props.props.columns - panel.width + one.x + one.width / 2, one.y + PANEL.row / 2)
+  }
+  await chip('pick:fix:model:haiku')
+  await chip('pick:fix:effort:high')
+  await chip('pick:master:model:sonnet')
+  expect((await bar()).props.props.chooser).toEqual({ isOpen: true, fix: { model: 'haiku', effort: 'high' }, master: { model: 'sonnet', effort: 'medium' } })
+
+  // The buttons are below the panel now, and use what was chosen.
+  await click(at('fix').x, at('fix').y + PANEL.rows)
+  expect(w.calls.map(one => [one.model, (one as any).effort])).toEqual([['haiku', 'high']])
+
+  // Shut: the panel shrinks step by step, then the room is given back.
+  await ui.pointer({ type: 'down', ...{ x: at('chooser').x, y: at('chooser').y + PANEL.rows }, button: 'left', in: 'bar' })
+  await ui.pointer({ type: 'up', ...{ x: at('chooser').x, y: at('chooser').y + PANEL.rows }, button: 'left', in: 'bar' })
+  await ui.advance(TICK_MS * 2)
+  const shrinking = ((await ui.findAll({ type: 'Box', in: 'bar' })) as any[]).find(one => one.key === 'panel')
+  expect(shrinking.props.height).toBeLessThan(PANEL.height)
+  expect(shrinking.props.height).toBeGreaterThan(0)
+  await ui.advance(TICK_MS * (STEPS + 3))
+  expect((await bar()).props.props.chooser.isOpen).toBe(false)
+  expect((await bar()).props.height).toBe(ROWS)
   await ui.unmount()
 })
