@@ -17,7 +17,7 @@ Neither button sends anything. Each has its own **Undo** on its left, which goes
 
 **No frame** (desktop app): the app draws a frame around the bar. Turn the `frame` option off and the bar floats above the message box without it: a number beside each ring, the time left under the cache line, and Master prompt in green. It stands on the dark theme's background, so keep the frame on a light theme, and chat text passes behind it as you scroll.
 
-Only a press of a button calls a model. Fix Text uses Sonnet and sends your draft alone. Master prompt sends your draft and up to six recent messages of the conversation, so words like "it" are understood. Two options set it: `model` (the newest Opus by default; Sonnet, Haiku or one exact version such as `claude-opus-4-8`) and `effort`, its reasoning level (`low` to `max`, `medium` by default).
+Only a press of a button calls a model. Fix Text sends your draft alone, to Sonnet unless the `fixModel` option names another model. Master prompt sends your draft and up to six recent messages of the conversation, so words like "it" are understood. Two options set it: `model` (the newest Opus by default; Sonnet, Haiku or one exact version such as `claude-opus-4-8`) and `effort`, its reasoning level (`low` to `max`, `medium` by default).
 
 In the terminal, click the button, or press Ctrl+X then Tab, then `f` for Fix Text, `m` for Master prompt, `u` for Undo or `c` to fold the bar.
 

@@ -1,6 +1,6 @@
 {
   "name": "prompt-bar",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "author": {
     "name": "Prompt Bar"
   },
@@ -45,6 +45,32 @@
         "high",
         "xhigh",
         "max"
+      ]
+    },
+    "fixModel": {
+      "type": "string",
+      "title": "Fix Text model",
+      "description": "The model that corrects your draft when you press Fix Text. Sonnet is quick and enough for spelling and grammar; a larger model is slower and uses more of your limits.",
+      "default": "sonnet",
+      "options": [
+        "opus",
+        "sonnet",
+        "haiku",
+        "claude-fable-5-2",
+        "claude-fable-5-1",
+        "claude-fable-5",
+        "claude-opus-5-6",
+        "claude-opus-5-5",
+        "claude-opus-5",
+        "claude-opus-4-8",
+        "claude-opus-4-7",
+        "claude-opus-4-6",
+        "claude-sonnet-5-6",
+        "claude-sonnet-5-5",
+        "claude-sonnet-5",
+        "claude-sonnet-4-6",
+        "claude-haiku-5-5",
+        "claude-haiku-4-5"
       ]
     },
     "updates": {

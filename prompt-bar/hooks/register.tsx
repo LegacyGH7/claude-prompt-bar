@@ -218,6 +218,7 @@ async function floating($: EngineInterface, room: { maxColumns: number; floatCol
 export const register: Register = (on, options) => {
   const setting = (value: unknown, or: string) => (typeof value === 'string' && value !== '' ? value : or)
   const model = setting(options.model, 'opus')
+  const fixModel = setting(options.fixModel, 'sonnet')
   const effort = setting(options.effort, 'medium') as ModelEffort
   // With the frame off, the desktop app's bar leaves the row the app frames and floats above the message box.
   const isFloating = options.frame === false
@@ -291,7 +292,7 @@ export const register: Register = (on, options) => {
       if (press === 'fold') {
         await $.store.set('shut', (await $.store.get('shut')) !== true)
         $.ui.invalidate('ui.render')
-      } else if (press === 'fix') await rewrite($, 'desktop', 'fix', 'sonnet', effort)
+      } else if (press === 'fix') await rewrite($, 'desktop', 'fix', fixModel, effort)
       else if (press === 'master') await rewrite($, 'desktop', 'master', model, effort)
       else if (press === 'undo-fix') await undo($, 'fix')
       else if (press === 'undo-master') await undo($, 'master')
@@ -464,7 +465,7 @@ export const register: Register = (on, options) => {
               label={labelOf('fix')}
               dimColor={isFilled}
               hotkey={hotkey('f')}
-              onPress={press => rewrite($, press.surface, 'fix', 'sonnet', effort)}
+              onPress={press => rewrite($, press.surface, 'fix', fixModel, effort)}
             />
           </Box>
           <Box flexDirection="row" flexWrap="nowrap" alignItems="center" gap={isTerminal ? 1 : 0.75}>

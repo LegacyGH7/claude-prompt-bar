@@ -757,3 +757,14 @@ describe('the floating bar lays itself out in cells', () => {
     expect(kinds).toEqual(['fold', 'button'])
   })
 })
+
+test('Fix Text uses the model its own setting names', { options: { fixModel: 'claude-opus-5-6', model: 'claude-fable-5-2' } }, async ($, on) => {
+  mock.clock(on)
+  const w = world(on, { draft: 'teh sky is blue', answer: () => ({ isAnswered: true, text: 'the sky is blue', usage: {} }) })
+  const ui = await $.ui.mount({ ...BAND, surface: 'vscode' })
+  await ui.press({ key: 'fix' })
+  expect(w.calls.map(one => one.model)).toEqual(['claude-opus-5-6'])
+  await ui.press({ key: 'master' })
+  expect(w.calls.map(one => one.model)).toEqual(['claude-opus-5-6', 'claude-fable-5-2'])
+  await ui.unmount()
+})
