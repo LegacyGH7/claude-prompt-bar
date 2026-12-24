@@ -6,6 +6,8 @@ With sound, 33 seconds:
 
 https://github.com/user-attachments/assets/8256c224-70a3-4ea4-a409-550b1ecfbba1
 
+[Watch it on TikTok](https://www.tiktok.com/@randomaimods/video/7722746039341550900)
+
 The video shows the bar in the desktop app with the `frame` option off. With the frame on, which is how it installs, the same buttons sit in a framed bar, and the model and reasoning level are set in the plugin's options.
 
 I type fast and my prompts come out messy, so I made a bar that sits above the prompt box in Claude Code. One click cleans up the text before I send it. It also shows how much of my usage I've gone through.
