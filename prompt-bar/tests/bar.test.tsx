@@ -2,7 +2,7 @@ import { describe, expect, mock, test } from 'claude-code/testing'
 
 import { grew, lost } from '../hooks/fix'
 import { STEPS, TICK_MS } from '../hooks/bar'
-import { BLEED, chips, hit, layout, PAD, PANEL, RING, ringRows, ROWS, START, WIDER } from '../hooks/float'
+import { BLEED, chips, hit, layout, PAD, PALETTES, PANEL, RING, ringRows, ROWS, START, WIDER } from '../hooks/float'
 import { cell, CONTEXT, GREEN, left, LIMIT, line, RED, ring, share, stretches, YELLOW } from '../hooks/gauge'
 import { ask, clean, parts } from '../hooks/master'
 
@@ -674,6 +674,7 @@ describe('the floating bar lays itself out in cells', () => {
     lit: null,
     update: null,
     chooser: { isOpen: false, fix: { model: 'claude-opus-5-6', effort: 'low' }, master: { model: 'claude-fable-5-2', effort: 'medium' } },
+    tone: 'dark',
     ...over,
   }) as any
   const text = (pieces: any[]) => pieces.map(one => one.label ?? `${one.gauge?.shown ?? ''}${one.word ?? ''}`).join('|')
@@ -765,9 +766,14 @@ describe('the floating bar lays itself out in cells', () => {
 
   test('the panel is two rows of chips, the chosen ones marked, none on another', () => {
     const panel = chips({ isOpen: true, fix: { model: 'claude-opus-5-6', effort: 'low' }, master: { model: 'claude-fable-5-2', effort: 'medium' } })
-    expect(panel.names.map(one => one.label)).toEqual(['Fix Text', 'Master prompt'])
-    expect(panel.chips.filter(one => one.isChosen).map(one => one.id)).toEqual(['pick:fix:model:opus', 'pick:fix:effort:low', 'pick:master:model:claude-fable-5-2', 'pick:master:effort:medium'])
-    for (const name of panel.names) {
+    expect(panel.names.map(one => one.label)).toEqual(['Fix Text', 'Master prompt', 'Bar colors'])
+    expect(panel.chips.filter(one => one.isChosen).map(one => one.id)).toEqual(['pick:fix:model:opus', 'pick:fix:effort:low', 'pick:master:model:claude-fable-5-2', 'pick:master:effort:medium', 'pick:look:tone:dark'])
+    // The last row is the bar's own colors: two chips, and no line between models and efforts.
+    const colors = panel.chips.filter(one => one.y === panel.names[2]!.y)
+    expect(colors.map(one => one.label)).toEqual(['Dark', 'Light'])
+    expect(colors[1]!.x + colors[1]!.width).toBeLessThan(panel.divider)
+    expect(chips({ isOpen: true, fix: { model: 'opus', effort: 'low' }, master: { model: 'opus', effort: 'low' } }, 'light').chips.filter(one => one.isChosen).map(one => one.label)).toContain('Light')
+    for (const name of panel.names.slice(0, 2)) {
       const row = panel.chips.filter(one => one.y === name.y)
       expect(row.length).toBe(9)
       row.forEach((one, i) => i > 0 && expect(one.x).toBeGreaterThanOrEqual(row[i - 1]!.x + row[i - 1]!.width))
@@ -775,7 +781,7 @@ describe('the floating bar lays itself out in cells', () => {
     }
     expect(PANEL.height).toBeLessThanOrEqual(PANEL.rows)
     // One line stands between the models and the efforts, clear of the chips on both sides, in both rows.
-    for (const name of panel.names) {
+    for (const name of panel.names.slice(0, 2)) {
       const row = panel.chips.filter(one => one.y === name.y)
       expect(panel.divider).toBeGreaterThan(row[3]!.x + row[3]!.width)
       expect(panel.divider + 0.28).toBeLessThan(row[4]!.x)
@@ -832,6 +838,13 @@ test('the chooser opens a panel above the bar, its chips set each button\'s mode
   await chip('pick:master:model:sonnet')
   expect((await bar()).props.props.chooser).toEqual({ isOpen: true, fix: { model: 'haiku', effort: 'high' }, master: { model: 'sonnet', effort: 'medium' } })
 
+  // The bar's colors are chosen in the same panel, since the app does not say which look it is in.
+  expect((await bar()).props.props.tone).toBe('dark')
+  await chip('pick:look:tone:light')
+  expect((await bar()).props.props.tone).toBe('light')
+  await chip('pick:look:tone:dark')
+  expect((await bar()).props.props.tone).toBe('dark')
+
   // The buttons are below the panel now, and use what was chosen.
   await click(at('fix').x, at('fix').y + PANEL.rows)
   expect(w.calls.map(one => [one.model, (one as any).effort])).toEqual([['haiku', 'high']])
@@ -846,5 +859,28 @@ test('the chooser opens a panel above the bar, its chips set each button\'s mode
   await ui.advance(TICK_MS * (STEPS + 3))
   expect((await bar()).props.props.chooser.isOpen).toBe(false)
   expect((await bar()).props.height).toBe(ROWS)
+  await ui.unmount()
+})
+
+test('the frameless bar stands on the dark page unless the look is set to light', { options: { frame: false, look: 'light' } }, async ($, on) => {
+  mock.clock(on)
+  world(on)
+  const { ui, bar } = await floated($)
+  expect(bar.props.props.tone).toBe('light')
+  const grounds = ((await ui.findAll({ type: 'Box', in: 'bar' })) as any[]).map(one => one.props?.backgroundColor)
+  expect(grounds).toContain(PALETTES.light.page)
+  expect(grounds).not.toContain(PALETTES.dark.page)
+  // A ring's edge is smoothed toward the page it stands on, so a light ring holds no dark pixel.
+  const pixels = ringRows(40, LIMIT, 'light').flat().map(run => run.color).filter(color => color !== null) as string[]
+  const dark = pixels.filter(color => Number.parseInt(color.slice(1, 3), 16) < 0x30 && Number.parseInt(color.slice(3, 5), 16) < 0x30)
+  expect(dark).toEqual([])
+  await ui.unmount()
+})
+
+test('with no look set the frameless bar is dark', FLOAT, async ($, on) => {
+  mock.clock(on)
+  world(on)
+  const { ui, bar } = await floated($)
+  expect(bar.props.props.tone).toBe('dark')
   await ui.unmount()
 })

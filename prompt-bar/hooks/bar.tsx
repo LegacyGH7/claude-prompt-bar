@@ -1,6 +1,6 @@
 import type { ClientModule } from 'claude-code'
 
-import { BUTTON_ROWS, CELL, CHEVRON, chevronRows, type Chip, chips, type FloatProps, HEAT, hit, INK, layout, PAGE, PANEL, type Piece, POINTER, pointerRows, RING, RING_ROOM, ringRows, ROWS, type Run } from './float'
+import { BUTTON_ROWS, CELL, CHEVRON, chevronRows, type Chip, chips, type FloatProps, HEAT, hit, layout, PALETTES, PANEL, type Piece, POINTER, pointerRows, RING, RING_ROOM, ringRows, ROWS, type Run } from './float'
 import { CELLS, left } from './gauge'
 
 type State = { over?: string; down?: string; shown?: number; isClosing?: boolean; isDone?: boolean }
@@ -19,10 +19,11 @@ const live = { isOpen: false }
 const Bar: ClientModule<FloatProps, State> = (props, surface) => {
   const { Box, Text } = surface.elements
   const now = surface.state ?? {}
+  const c = PALETTES[props.tone]
   const pieces = layout(props)
   const isOpen = props.chooser.isOpen
   live.isOpen = isOpen
-  const panel = chips(props.chooser)
+  const panel = chips(props.chooser, props.tone)
   const shown = isOpen ? Math.min(STEPS, now.shown ?? 0) : 0
   // The panel stands over the bar's right end; the bar itself is the bottom rows of the region.
   const above = isOpen ? PANEL.rows : 0
@@ -105,30 +106,30 @@ const Bar: ClientModule<FloatProps, State> = (props, surface) => {
   const shade = (id: string) =>
     id === 'master'
       ? now.down === id ? '#257848' : now.over === id ? '#37a567' : '#2e8f58'
-      : now.down === id ? '#565656' : now.over === id ? '#454545' : '#363636'
+      : now.down === id ? c.button[2] : now.over === id ? c.button[1] : c.button[0]
 
   const draw = (piece: Piece, i: number) => {
     const key = `piece-${i}`
     if (piece.kind === 'fold') {
       return (
         <Box key={key} width={piece.width} flexShrink={0} alignItems="center" justifyContent="center" padding={0}>
-          {pixels(chevronRows(props.isShut, now.over === 'fold' ? '#ffffff' : undefined), CHEVRON.width, 'chevron')}
+          {pixels(chevronRows(props.isShut, now.over === 'fold' ? c.markLit : c.mark), CHEVRON.width, 'chevron')}
         </Box>
       )
     }
     if (piece.kind === 'gauge') {
       return (
         <Box key={key} width={piece.width} flexShrink={0} flexDirection="row" alignItems="center" padding={0}>
-          {pixels(ringRows(piece.gauge.percent, piece.gauge.at), RING, 'ring')}
+          {pixels(ringRows(piece.gauge.percent, piece.gauge.at, props.tone), RING, 'ring')}
           <Box width={RING_ROOM - RING / CELL.width} flexShrink={0} padding={0} />
-          <Text color={INK} weight="regular" mono={false} wrap="truncate-end">
+          <Text color={c.ink} weight="regular" mono={false} wrap="truncate-end">
             {piece.gauge.shown}
             <Text dimColor>{piece.word}</Text>
           </Text>
         </Box>
       )
     }
-    if (piece.kind === 'divider') return <Box key={key} width={piece.width} height={BUTTON_ROWS} flexShrink={0} padding={0} backgroundColor="#5c5c5c" />
+    if (piece.kind === 'divider') return <Box key={key} width={piece.width} height={BUTTON_ROWS} flexShrink={0} padding={0} backgroundColor={c.divider} />
     if (piece.kind === 'cache') {
       const part = props.cache.part
       const lit = left(part)
@@ -137,31 +138,31 @@ const Bar: ClientModule<FloatProps, State> = (props, surface) => {
         <Box key={key} width={piece.width} flexShrink={0} flexDirection="column" alignItems="center" padding={0}>
           <Box width={HEAT} height={(POINTER.height + 2) / CELL.height} flexShrink={0} flexDirection="row" padding={0}>
             <Box width={Math.max(0, Math.min(HEAT - POINTER.width / CELL.width, part * HEAT - POINTER.width / CELL.width / 2))} flexShrink={0} padding={0} />
-            {part > 0 && pixels(pointerRows(), POINTER.width, 'pointer')}
+            {part > 0 && pixels(pointerRows(c.mark), POINTER.width, 'pointer')}
           </Box>
-          <Box width={HEAT} height={0.25} flexShrink={0} flexDirection="row" padding={0} backgroundColor="#3a3a3a">
+          <Box width={HEAT} height={0.25} flexShrink={0} flexDirection="row" padding={0} backgroundColor={c.heat}>
             {lit.map(({ from, to, color }) => (
               <Box key={`heat-${from}`} width={((to - from) / CELLS) * HEAT} height={0.25} flexShrink={0} padding={0} backgroundColor={color} />
             ))}
           </Box>
-          <Text color={INK} weight="regular" mono={false} wrap="truncate-end">
+          <Text color={c.ink} weight="regular" mono={false} wrap="truncate-end">
             {piece.label}
             <Text dimColor>{piece.word}</Text>
           </Text>
         </Box>
       )
     }
-    if (piece.kind === 'undo') return button(piece.width, '↶', piece.isLit ? '#252525' : '#6d6d6d', piece.isLit ? '#f4f4f4' : '#363636', key)
-    if (piece.kind === 'button') return button(piece.width, piece.label, piece.id === 'master' ? '#ffffff' : '#f0f0f0', shade(piece.id), key)
+    if (piece.kind === 'undo') return button(piece.width, '↶', (piece.isLit ? c.undoLit : c.undoAsleep)[1], (piece.isLit ? c.undoLit : c.undoAsleep)[0], key)
+    if (piece.kind === 'button') return button(piece.width, piece.label, piece.id === 'master' ? '#ffffff' : c.buttonInk, shade(piece.id), key)
     if (piece.kind === 'chooser') {
       // Quiet beside the two buttons: no box of its own, a soft patch under the pointer and while its panel is open.
       const isLit = isOpen || now.over === 'chooser'
 
       return isLit
-        ? button(piece.width, piece.label, '#ffffff', '#2f2f2f', key)
+        ? button(piece.width, piece.label, c.chooserLit[1], c.chooserLit[0], key)
         : (
             <Box key={key} width={piece.width} height={BUTTON_ROWS} flexShrink={0} alignItems="center" justifyContent="center" padding={0}>
-              <Text color="#a8a8a8" wrap="truncate-end">{piece.label}</Text>
+              <Text color={c.chooserInk} wrap="truncate-end">{piece.label}</Text>
             </Box>
           )
     }
@@ -176,8 +177,8 @@ const Bar: ClientModule<FloatProps, State> = (props, surface) => {
   // One row of the panel: the button's name, then its model chips and its effort chips, each at its own place.
   const chip = (one: Chip) => {
     const isOver = now.over === one.id
-    const back = one.isChosen ? '#4d4d4d' : isOver ? '#333333' : undefined
-    const words = <Text color={one.isChosen ? '#ffffff' : isOver ? '#e0e0e0' : '#9c9c9c'} wrap="truncate-end">{one.label}</Text>
+    const back = one.isChosen ? c.chipChosen[0] : isOver ? c.chipOver[0] : undefined
+    const words = <Text color={one.isChosen ? c.chipChosen[1] : isOver ? c.chipOver[1] : c.chip} wrap="truncate-end">{one.label}</Text>
 
     return back === undefined
       ? <Box key={one.id} width={one.width} height={PANEL.row} flexShrink={0} alignItems="center" justifyContent="center" padding={0}>{words}</Box>
@@ -194,7 +195,7 @@ const Bar: ClientModule<FloatProps, State> = (props, surface) => {
       if (cursor <= panel.divider && one.x > panel.divider) {
         // The line between the models and the efforts.
         row.push(<Box key="before-divider" width={Math.round((panel.divider - cursor) * 100) / 100} flexShrink={0} padding={0} />)
-        row.push(<Box key="divider" width={DIVIDER_WIDTH} height={PANEL.row} flexShrink={0} padding={0} backgroundColor="#5c5c5c" />)
+        row.push(<Box key="divider" width={DIVIDER_WIDTH} height={PANEL.row} flexShrink={0} padding={0} backgroundColor={c.divider} />)
         cursor = panel.divider + DIVIDER_WIDTH
       }
       if (one.x > cursor) row.push(<Box key={`space-${one.id}`} width={Math.round((one.x - cursor) * 100) / 100} flexShrink={0} padding={0} />)
@@ -206,7 +207,7 @@ const Bar: ClientModule<FloatProps, State> = (props, surface) => {
       <Box key={name.label} height={PANEL.row} flexShrink={0} flexDirection="row" alignItems="center" padding={0}>
         <Box width={1} flexShrink={0} padding={0} />
         <Box width={PANEL.name} flexShrink={0} padding={0}>
-          <Text color="#e4e4e4" wrap="truncate-end">{name.label}</Text>
+          <Text color={c.name} wrap="truncate-end">{name.label}</Text>
         </Box>
         {row}
       </Box>
@@ -227,20 +228,22 @@ const Bar: ClientModule<FloatProps, State> = (props, surface) => {
         // The room above the bar. The panel grows up from the bar's edge and shrinks back to it; the rest stays clear.
         <Box key="above" width="100%" height={PANEL.rows} flexShrink={0} flexDirection="column" justifyContent="flex-end" alignItems="flex-end" padding={0}>
           {shown > 0 && (
-            <Box key="panel" width={panel.width} height={(PANEL.height * shown) / STEPS} flexShrink={0} flexDirection="column" padding={0} overflow="hidden" borderStyle="round" borderColor="#4a4a4a" backgroundColor="#242424">
+            <Box key="panel" width={panel.width} height={(PANEL.height * shown) / STEPS} flexShrink={0} flexDirection="column" padding={0} overflow="hidden" borderStyle="round" borderColor={c.panel[1]} backgroundColor={c.panel[0]}>
               <Box height={PANEL.pad} flexShrink={0} padding={0} />
               {line(panel.names[0]!)}
               <Box height={PANEL.between} flexShrink={0} flexDirection="row" padding={0}>
                 <Box width={panel.divider} flexShrink={0} padding={0} />
-                <Box width={DIVIDER_WIDTH} height={PANEL.between} flexShrink={0} padding={0} backgroundColor="#5c5c5c" />
+                <Box width={DIVIDER_WIDTH} height={PANEL.between} flexShrink={0} padding={0} backgroundColor={c.divider} />
               </Box>
               {line(panel.names[1]!)}
+              <Box height={PANEL.between} flexShrink={0} padding={0} />
+              {line(panel.names[2]!)}
             </Box>
           )}
           <Box height={PANEL.rows - PANEL.height} flexShrink={0} padding={0} />
         </Box>
       )}
-      <Box key="bar" width="100%" height={ROWS} flexShrink={0} flexDirection="row" alignItems="center" padding={0} overflow="hidden" backgroundColor={PAGE}>
+      <Box key="bar" width="100%" height={ROWS} flexShrink={0} flexDirection="row" alignItems="center" padding={0} overflow="hidden" backgroundColor={c.page}>
         {cells}
       </Box>
     </Box>

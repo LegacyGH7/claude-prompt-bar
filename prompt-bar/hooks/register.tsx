@@ -2,7 +2,7 @@ import type { EngineInterface, ModelEffort, Register, RenderSurface } from 'clau
 
 import { askFix, FIX_SYSTEM, grew, lost } from './fix'
 import { cell, CELLS, chevron, CONTEXT, DIVIDER, FOLD_HEIGHT, FOLD_WIDTH, level, LIMIT, line, LINE_HEIGHT, LINE_WIDTH, type Marks, ring, share, UNDO_SIZE, undoSquare } from './gauge'
-import { BLEED, type Chooser, EFFORTS, type FloatProps, MODELS, PAD, PANEL, ROWS, START, WIDER } from './float'
+import { BLEED, type Chooser, EFFORTS, type FloatProps, MODELS, PAD, PANEL, ROWS, START, type Tone, WIDER } from './float'
 import { ask, clean, parts, SYSTEM } from './master'
 import { apply, check, load } from './update'
 
@@ -203,10 +203,13 @@ async function choices($: EngineInterface, defaults: Defaults): Promise<Defaults
 
 // The bar with no frame: what it shows and how wide it is. It stands on the message box's top edge, as wide as
 // the box, with Side chat at its right.
-async function floating($: EngineInterface, room: { maxColumns: number; floatColumns: number }, defaults: Defaults) {
+async function floating($: EngineInterface, room: { maxColumns: number; floatColumns: number }, defaults: Defaults, tone: Tone) {
   if (bandColumns === undefined) return undefined
   const isShut = (await $.store.get('shut')) === true
   if (isShut) isChoosing = false
+  // The chooser's own dark or light goes before the option.
+  const look = await $.store.get('look')
+  if (look === 'dark' || look === 'light') tone = look
   const chooser: Chooser = { isOpen: isChoosing, ...(await choices($, defaults)) }
   const { context, rateLimits, promptCache } = await $.session.usage()
   const now = await $.clock.now()
@@ -238,6 +241,7 @@ async function floating($: EngineInterface, room: { maxColumns: number; floatCol
         ? { long: `✓ ${latest} in a new chat`, short: '✓ new chat', isNote: true }
         : { long: updating ? 'Updating…' : `↑ Update to ${latest}`, short: updating ? 'Updating…' : '↑ Update', isNote: false },
     chooser,
+    tone,
   }
 
   return { props, wide, beside, hasSide, rows: ROWS + (chooser.isOpen ? PANEL.rows : 0) }
@@ -250,6 +254,8 @@ export const register: Register = (on, options) => {
   const effort = setting(options.effort, 'medium') as ModelEffort
   // With the frame off, the desktop app's bar leaves the row the app frames and floats above the message box.
   const isFloating = options.frame === false
+  // The app does not say whether it is in its light or its dark look, so the frameless bar is told.
+  const tone: Tone = options.look === 'light' ? 'light' : 'dark'
   const defaults: Defaults = { fix: { model: fixModel, effort: 'low' }, master: { model, effort } }
   on('session.start', ($, e, next) => {
     // Only the minutes move by themselves; this redraws the bar and asks no model.
@@ -282,7 +288,7 @@ export const register: Register = (on, options) => {
   // Hung from the top edge of the bar, so it stays level with it when the prompt box grows.
   on('ui.render', { component: 'BesidePrompt' }, async ($, e, next) => {
     if (e.surface === 'desktop' && isFloating) {
-      const bar = await floating($, e.props, defaults)
+      const bar = await floating($, e.props, defaults, tone)
       if (bar === undefined) return next(e)
       const { Box, Client } = $.ui.resolve(e)
       const { props, wide, beside, hasSide, rows } = bar
@@ -328,7 +334,10 @@ export const register: Register = (on, options) => {
         // A chip of the chooser: "pick:fix:model:opus". Only what the chooser offers is kept.
         const [, job, kind, id] = press.split(':')
         const offered = kind === 'model' ? MODELS : kind === 'effort' ? EFFORTS : []
-        if ((job === 'fix' || job === 'master') && id !== undefined && offered.some(one => one.id === id)) {
+        if (job === 'look' && kind === 'tone' && (id === 'dark' || id === 'light')) {
+          await $.store.set('look', id)
+          $.ui.invalidate('ui.render')
+        } else if ((job === 'fix' || job === 'master') && id !== undefined && offered.some(one => one.id === id)) {
           await $.store.set(`${job}.${kind}`, id)
           $.ui.invalidate('ui.render')
         }

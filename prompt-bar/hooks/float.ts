@@ -8,12 +8,30 @@ import { type Marks, stretches } from './gauge'
 export const ROWS = 3.25
 /** What the message box is wider than the row the app would have framed, in cells: that frame's own padding. */
 export const PAD = 3.4
-/** The dark theme's page, which the bar stands on: chat text scrolls under it and must not show through. */
-export const PAGE = '#191919'
+/**
+ * The bar's colors in each of the app's two looks. The app does not tell a plugin which one it is in, so a setting
+ * names it. `page` is the app's own page, which the bar stands on: chat text scrolls under it and must not show through.
+ */
+export type Tone = 'dark' | 'light'
+export const PALETTES = {
+  dark: {
+    page: '#191919', ink: '#d2d2d2', track: '#474747', mark: '#a6a6a6', markLit: '#ffffff', divider: '#5c5c5c', heat: '#3a3a3a',
+    button: ['#363636', '#454545', '#565656'], buttonInk: '#f0f0f0',
+    undoLit: ['#f4f4f4', '#252525'], undoAsleep: ['#363636', '#6d6d6d'],
+    chooserInk: '#a8a8a8', chooserLit: ['#2f2f2f', '#ffffff'],
+    panel: ['#242424', '#4a4a4a'], name: '#e4e4e4', chip: '#9c9c9c', chipOver: ['#333333', '#e0e0e0'], chipChosen: ['#4d4d4d', '#ffffff'],
+  },
+  light: {
+    page: '#ffffff', ink: '#2b2b2b', track: '#dcdcdc', mark: '#7a7a7a', markLit: '#111111', divider: '#c9c9c9', heat: '#e2e2e2',
+    button: ['#ececec', '#e0e0e0', '#d2d2d2'], buttonInk: '#1f1f1f',
+    undoLit: ['#242424', '#ffffff'], undoAsleep: ['#ececec', '#555555'],
+    chooserInk: '#6b6b6b', chooserLit: ['#e8e8e8', '#111111'],
+    panel: ['#ffffff', '#cfcfcf'], name: '#222222', chip: '#6b6b6b', chipOver: ['#eeeeee', '#222222'], chipChosen: ['#dcdcdc', '#111111'],
+  },
+} as const
+export const PAGE = PALETTES.dark.page
 /** The cache line's length. */
 export const HEAT = 12
-/** The readings' ink: a soft white, so the code font this spot draws in reads as light as the app's own. */
-export const INK = '#d2d2d2'
 /** Rows a button takes, in the middle of the bar. */
 export const BUTTON_ROWS = 1.6
 
@@ -37,7 +55,6 @@ const EDGE = 0 // the bar's ends stand on the message box's own edges
 export const RING = 16
 /** Pixels to a cell, across and down: measured in the app. */
 export const CELL = { width: 7.2, height: 16 }
-const TRACK = '#474747'
 const FINE = 4 // samples to a pixel each way, which smooths the ring's edge
 
 const channels = (color: string) => [1, 3, 5].map(i => Number.parseInt(color.slice(i, i + 2), 16))
@@ -49,9 +66,10 @@ export type Run = { pixels: number; color: string | null }
  * A ring as rows of colored runs, a pixel tall: this spot draws no pictures, and a letter is no ring. The track is
  * gray, and the filled part goes round from the top: green, then yellow, then red, as the app's own ring does.
  */
-export function ringRows(percent: number | null, at: Marks): Run[][] {
+export function ringRows(percent: number | null, at: Marks, tone: Tone = 'dark'): Run[][] {
   const arcs = percent === null ? [] : stretches(percent, at)
-  const page = channels(PAGE)
+  const page = channels(PALETTES[tone].page)
+  const TRACK = PALETTES[tone].track
   const middle = RING / 2
   const [outer, inner] = [middle - 0.5, middle - 3.5]
   const rows: Run[][] = []
@@ -84,7 +102,7 @@ export function ringRows(percent: number | null, at: Marks): Run[][] {
   return rows
 }
 
-const MARK = '#a6a6a6'
+const MARK = PALETTES.dark.mark
 const drawn = (rows: [number, number][][], wide: number, color: string): Run[][] =>
   rows.map(spans => {
     const runs: Run[] = []
@@ -101,11 +119,11 @@ const drawn = (rows: [number, number][][], wide: number, color: string): Run[][]
 
 /** The mark over the cache line: a small arrow pointing down at where the cache has come to. */
 export const POINTER = { width: 9, height: 5 }
-export const pointerRows = (): Run[][] => drawn([[[0, 9]], [[1, 8]], [[2, 7]], [[3, 6]], [[4, 5]]], POINTER.width, MARK)
+export const pointerRows = (color: string = MARK): Run[][] => drawn([[[0, 9]], [[1, 8]], [[2, 7]], [[3, 6]], [[4, 5]]], POINTER.width, color)
 
 /** The fold arrow: it points down while the bar is open and to the right while it is folded. */
 export const CHEVRON = { width: 9, height: 9 }
-export const chevronRows = (isShut: boolean, color = MARK): Run[][] =>
+export const chevronRows = (isShut: boolean, color: string = MARK): Run[][] =>
   drawn(
     isShut
       ? [[[2, 4]], [[3, 5]], [[4, 6]], [[5, 7]], [[6, 8]], [[5, 7]], [[4, 6]], [[3, 5]], [[2, 4]]]
@@ -137,12 +155,15 @@ export const family = (model: string) => MODELS.find(one => model.toLowerCase().
 export type Choice = { model: string; effort: string }
 export type Chooser = { isOpen: boolean; fix: Choice; master: Choice }
 
-/** The chooser's panel, which opens above the bar's right end: a row for Fix Text and a row for Master prompt. */
-export const PANEL = { rows: 3.9, height: 3.6, row: 1.3, pad: 0.4, between: 0.2, name: 14 }
+/**
+ * The chooser's panel, which opens above the bar's right end: a row for Fix Text, a row for Master prompt, and a
+ * row for the bar's own colors, dark or light.
+ */
+export const PANEL = { rows: 5.4, height: 5.1, row: 1.3, pad: 0.4, between: 0.2, name: 14 }
 export type Chip = { id: string; x: number; y: number; width: number; label: string; isChosen: boolean }
 
 /** Where each chip of the panel stands, counted from the panel's own corner, and how wide the panel is. */
-export function chips(chooser: Chooser): { chips: Chip[]; width: number; names: { label: string; y: number }[]; divider: number } {
+export function chips(chooser: Chooser, tone: Tone = 'dark'): { chips: Chip[]; width: number; names: { label: string; y: number }[]; divider: number } {
   const all: Chip[] = []
   const names: { label: string; y: number }[] = []
   let width = 0
@@ -164,6 +185,15 @@ export function chips(chooser: Chooser): { chips: Chip[]; width: number; names: 
     width = Math.max(width, x + 0.7)
   })
 
+  // The app does not say which of its two looks it is in, so the person says here which one the bar stands on.
+  const y = PANEL.pad + 2 * (PANEL.row + PANEL.between)
+  names.push({ label: 'Bar colors', y })
+  let x = 1 + PANEL.name
+  for (const [id, label] of [['dark', 'Dark'], ['light', 'Light']] as const) {
+    all.push({ id: `pick:look:tone:${id}`, x: round(x), y, width: label.length + 2, label, isChosen: tone === id })
+    x += label.length + 2 + 0.3
+  }
+
   return { chips: all, width: round(width), names, divider }
 }
 export type FloatProps = {
@@ -176,6 +206,7 @@ export type FloatProps = {
   lit: 'fix' | 'master' | null
   update: (Label & { isNote: boolean }) | null
   chooser: Chooser
+  tone: Tone
 }
 
 export type Piece =
