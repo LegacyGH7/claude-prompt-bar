@@ -764,28 +764,31 @@ describe('the floating bar lays itself out in cells', () => {
     expect(kinds.indexOf('chooser')).toBe(kinds.indexOf('undo-fix') - 1)
   })
 
-  test('the panel is two rows of chips, the chosen ones marked, none on another', () => {
+  test('the panel is two thin rows: models, efforts, and Dark over Light at the right, the chosen ones marked', () => {
     const panel = chips({ isOpen: true, fix: { model: 'claude-opus-5-6', effort: 'low' }, master: { model: 'claude-fable-5-2', effort: 'medium' } })
-    expect(panel.names.map(one => one.label)).toEqual(['Fix Text', 'Master prompt', 'Bar colors'])
-    expect(panel.chips.filter(one => one.isChosen).map(one => one.id)).toEqual(['pick:fix:model:opus', 'pick:fix:effort:low', 'pick:master:model:claude-fable-5-2', 'pick:master:effort:medium', 'pick:look:tone:dark'])
-    // The last row is the bar's own colors: two chips, and no line between models and efforts.
-    const colors = panel.chips.filter(one => one.y === panel.names[2]!.y)
-    expect(colors.map(one => one.label)).toEqual(['Dark', 'Light'])
-    expect(colors[1]!.x + colors[1]!.width).toBeLessThan(panel.divider)
+    expect(panel.names.map(one => one.label)).toEqual(['Fix', 'Master'])
+    expect(panel.chips.filter(one => one.isChosen).map(one => one.id)).toEqual(['pick:fix:model:opus', 'pick:fix:effort:low', 'pick:look:tone:dark', 'pick:master:model:claude-fable-5-2', 'pick:master:effort:medium'])
+    const [first, second] = panel.dividers as [number, number]
+    panel.names.forEach((name, i) => {
+      const row = panel.chips.filter(one => one.y === name.y)
+      expect(row.length).toBe(10)
+      row.forEach((one, at) => at > 0 && expect(one.x).toBeGreaterThanOrEqual(row[at - 1]!.x + row[at - 1]!.width))
+      expect(row[9]!.x + row[9]!.width).toBeLessThanOrEqual(panel.width)
+      // One line stands between the models and the efforts, one between the efforts and the colors, clear of the chips.
+      expect(first).toBeGreaterThan(row[3]!.x + row[3]!.width)
+      expect(first + PANEL.line).toBeLessThan(row[4]!.x)
+      expect(second).toBeGreaterThan(row[8]!.x + row[8]!.width)
+      expect(second + PANEL.line).toBeLessThan(row[9]!.x)
+      // The bar's colors end each row: Dark over Light, one under the other.
+      expect(row[9]!.label).toBe(i === 0 ? 'Dark' : 'Light')
+    })
+    const [dark, light] = panel.chips.filter(one => one.id.startsWith('pick:look'))
+    expect(dark!.x).toBe(light!.x)
+    expect(dark!.width).toBe(light!.width)
     expect(chips({ isOpen: true, fix: { model: 'opus', effort: 'low' }, master: { model: 'opus', effort: 'low' } }, 'light').chips.filter(one => one.isChosen).map(one => one.label)).toContain('Light')
-    for (const name of panel.names.slice(0, 2)) {
-      const row = panel.chips.filter(one => one.y === name.y)
-      expect(row.length).toBe(9)
-      row.forEach((one, i) => i > 0 && expect(one.x).toBeGreaterThanOrEqual(row[i - 1]!.x + row[i - 1]!.width))
-      expect(row[row.length - 1]!.x + row[row.length - 1]!.width).toBeLessThanOrEqual(panel.width)
-    }
+    // Half the height it had: two thin rows and no third.
+    expect(PANEL.height).toBeLessThan(3)
     expect(PANEL.height).toBeLessThanOrEqual(PANEL.rows)
-    // One line stands between the models and the efforts, clear of the chips on both sides, in both rows.
-    for (const name of panel.names.slice(0, 2)) {
-      const row = panel.chips.filter(one => one.y === name.y)
-      expect(panel.divider).toBeGreaterThan(row[3]!.x + row[3]!.width)
-      expect(panel.divider + 0.28).toBeLessThan(row[4]!.x)
-    }
   })
 
   test('folded, only the arrow is left, with the update beside it', () => {

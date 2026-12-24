@@ -5,8 +5,6 @@ import { CELLS, left } from './gauge'
 
 type State = { over?: string; down?: string; shown?: number; isClosing?: boolean; isDone?: boolean }
 
-// The line between the models and the efforts in the chooser's panel: one line down both rows, 2 pixels wide.
-const DIVIDER_WIDTH = 0.28
 // The chooser's panel grows and shrinks in this many steps, one to a tick.
 export const STEPS = 4
 export const TICK_MS = 30
@@ -190,13 +188,14 @@ const Bar: ClientModule<FloatProps, State> = (props, surface) => {
   }
   const line = (name: { label: string; y: number }) => {
     const row: ReturnType<typeof chip>[] = []
-    let cursor = 1 + PANEL.name
+    let cursor = 0.8 + PANEL.name
     for (const one of panel.chips.filter(each => each.y === name.y)) {
-      if (cursor <= panel.divider && one.x > panel.divider) {
-        // The line between the models and the efforts.
-        row.push(<Box key="before-divider" width={Math.round((panel.divider - cursor) * 100) / 100} flexShrink={0} padding={0} />)
-        row.push(<Box key="divider" width={DIVIDER_WIDTH} height={PANEL.row} flexShrink={0} padding={0} backgroundColor={c.divider} />)
-        cursor = panel.divider + DIVIDER_WIDTH
+      for (const at of panel.dividers) {
+        if (cursor > at || one.x <= at) continue
+        // A line between the models, the efforts and the bar's colors.
+        row.push(<Box key={`before-${at}`} width={Math.round((at - cursor) * 100) / 100} flexShrink={0} padding={0} />)
+        row.push(<Box key={`divider-${at}`} width={PANEL.line} height={PANEL.row} flexShrink={0} padding={0} backgroundColor={c.divider} />)
+        cursor = at + PANEL.line
       }
       if (one.x > cursor) row.push(<Box key={`space-${one.id}`} width={Math.round((one.x - cursor) * 100) / 100} flexShrink={0} padding={0} />)
       row.push(chip(one))
@@ -205,11 +204,24 @@ const Bar: ClientModule<FloatProps, State> = (props, surface) => {
 
     return (
       <Box key={name.label} height={PANEL.row} flexShrink={0} flexDirection="row" alignItems="center" padding={0}>
-        <Box width={1} flexShrink={0} padding={0} />
+        <Box width={0.8} flexShrink={0} padding={0} />
         <Box width={PANEL.name} flexShrink={0} padding={0}>
           <Text color={c.name} wrap="truncate-end">{name.label}</Text>
         </Box>
         {row}
+      </Box>
+    )
+  }
+  // The lines run on through the gap between the two rows, so each reads as one line.
+  const joint = () => {
+    const [first, second] = panel.dividers as [number, number]
+
+    return (
+      <Box height={PANEL.between} flexShrink={0} flexDirection="row" padding={0}>
+        <Box width={first} flexShrink={0} padding={0} />
+        <Box width={PANEL.line} height={PANEL.between} flexShrink={0} padding={0} backgroundColor={c.divider} />
+        <Box width={Math.round((second - first - PANEL.line) * 100) / 100} flexShrink={0} padding={0} />
+        <Box width={PANEL.line} height={PANEL.between} flexShrink={0} padding={0} backgroundColor={c.divider} />
       </Box>
     )
   }
@@ -231,13 +243,8 @@ const Bar: ClientModule<FloatProps, State> = (props, surface) => {
             <Box key="panel" width={panel.width} height={(PANEL.height * shown) / STEPS} flexShrink={0} flexDirection="column" padding={0} overflow="hidden" borderStyle="round" borderColor={c.panel[1]} backgroundColor={c.panel[0]}>
               <Box height={PANEL.pad} flexShrink={0} padding={0} />
               {line(panel.names[0]!)}
-              <Box height={PANEL.between} flexShrink={0} flexDirection="row" padding={0}>
-                <Box width={panel.divider} flexShrink={0} padding={0} />
-                <Box width={DIVIDER_WIDTH} height={PANEL.between} flexShrink={0} padding={0} backgroundColor={c.divider} />
-              </Box>
+              {joint()}
               {line(panel.names[1]!)}
-              <Box height={PANEL.between} flexShrink={0} padding={0} />
-              {line(panel.names[2]!)}
             </Box>
           )}
           <Box height={PANEL.rows - PANEL.height} flexShrink={0} padding={0} />

@@ -156,45 +156,43 @@ export type Choice = { model: string; effort: string }
 export type Chooser = { isOpen: boolean; fix: Choice; master: Choice }
 
 /**
- * The chooser's panel, which opens above the bar's right end: a row for Fix Text, a row for Master prompt, and a
- * row for the bar's own colors, dark or light.
+ * The chooser's panel, which opens above the bar's right end: a thin row for Fix Text and one for Master prompt,
+ * each with its models and its efforts, and at their right end the bar's own colors, Dark over Light.
  */
-export const PANEL = { rows: 5.4, height: 5.1, row: 1.3, pad: 0.4, between: 0.2, name: 14 }
+export const PANEL = { rows: 3.1, height: 2.8, row: 1.1, pad: 0.25, between: 0.1, name: 7, chip: 1.2, gap: 0.2, line: 0.28 }
 export type Chip = { id: string; x: number; y: number; width: number; label: string; isChosen: boolean }
 
 /** Where each chip of the panel stands, counted from the panel's own corner, and how wide the panel is. */
-export function chips(chooser: Chooser, tone: Tone = 'dark'): { chips: Chip[]; width: number; names: { label: string; y: number }[]; divider: number } {
+export function chips(chooser: Chooser, tone: Tone = 'dark'): { chips: Chip[]; width: number; names: { label: string; y: number }[]; dividers: number[] } {
   const all: Chip[] = []
   const names: { label: string; y: number }[] = []
   let width = 0
-  let divider = 0 // where the line between the models and the efforts stands
+  let dividers: number[] = [] // where the two lines stand: models | efforts | colors
   ;(['fix', 'master'] as const).forEach((job, i) => {
     const y = PANEL.pad + i * (PANEL.row + PANEL.between)
-    names.push({ label: job === 'fix' ? 'Fix Text' : 'Master prompt', y })
-    let x = 1 + PANEL.name
+    names.push({ label: job === 'fix' ? 'Fix' : 'Master', y })
+    let x = 0.8 + PANEL.name
     for (const one of MODELS) {
-      all.push({ id: `pick:${job}:model:${one.id}`, x: round(x), y, width: one.name.length + 2, label: one.name, isChosen: family(chooser[job].model) === one.name })
-      x += one.name.length + 2 + 0.3
+      all.push({ id: `pick:${job}:model:${one.id}`, x: round(x), y, width: one.name.length + PANEL.chip, label: one.name, isChosen: family(chooser[job].model) === one.name })
+      x += one.name.length + PANEL.chip + PANEL.gap
     }
-    divider = round(x + 0.45)
-    x += 1.2
+    const first = round(x + 0.3)
+    x += 1.1
     for (const one of EFFORTS) {
-      all.push({ id: `pick:${job}:effort:${one.id}`, x: round(x), y, width: one.name.length + 2, label: one.name, isChosen: chooser[job].effort === one.id })
-      x += one.name.length + 2 + 0.3
+      all.push({ id: `pick:${job}:effort:${one.id}`, x: round(x), y, width: one.name.length + PANEL.chip, label: one.name, isChosen: chooser[job].effort === one.id })
+      x += one.name.length + PANEL.chip + PANEL.gap
     }
-    width = Math.max(width, x + 0.7)
+    const second = round(x + 0.3)
+    x += 1.1
+    // The app does not say which of its two looks it is in, so the person says here which one the bar stands on.
+    const look = i === 0 ? 'dark' : 'light'
+    all.push({ id: `pick:look:tone:${look}`, x: round(x), y, width: 5 + PANEL.chip, label: look === 'dark' ? 'Dark' : 'Light', isChosen: tone === look })
+    x += 5 + PANEL.chip
+    dividers = [first, second]
+    width = Math.max(width, x + 0.6)
   })
 
-  // The app does not say which of its two looks it is in, so the person says here which one the bar stands on.
-  const y = PANEL.pad + 2 * (PANEL.row + PANEL.between)
-  names.push({ label: 'Bar colors', y })
-  let x = 1 + PANEL.name
-  for (const [id, label] of [['dark', 'Dark'], ['light', 'Light']] as const) {
-    all.push({ id: `pick:look:tone:${id}`, x: round(x), y, width: label.length + 2, label, isChosen: tone === id })
-    x += label.length + 2 + 0.3
-  }
-
-  return { chips: all, width: round(width), names, divider }
+  return { chips: all, width: round(width), names, dividers }
 }
 export type FloatProps = {
   columns: number
