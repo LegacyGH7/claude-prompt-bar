@@ -222,17 +222,20 @@ export const CARD = { rows: 1.5, height: 1.3, pad: 0.3 }
 export const LIFT = PANEL.rows + CARD.rows
 export type Chip = { id: string; x: number; y: number; width: number; label: string; isChosen: boolean; isOff?: boolean }
 
+const MODEL_START = 0.8 + PANEL.name
+const EFFORT_DIVIDER = MODEL_START + MODELS.reduce((sum, one) => sum + one.name.length + PANEL.chip + PANEL.gap, 0) + PANEL.version
+const LOOK_DIVIDER = EFFORT_DIVIDER + 1.1 + EFFORTS.reduce((sum, one) => sum + one.name.length + PANEL.chip + PANEL.gap, 0)
+export const PANEL_WIDTH = round(LOOK_DIVIDER + 1.1 + 5 + PANEL.chip + 0.6)
+
 /** Where each chip of the panel stands, counted from the panel's own corner, and how wide the panel is. */
 export function chips(chooser: Chooser, tone: Tone = 'dark'): { chips: Chip[]; width: number; names: { label: string; y: number }[]; dividers: number[] } {
   const all: Chip[] = []
   const names: { label: string; y: number }[] = []
-  let width = 0
-  let dividers: number[] = [] // where the two lines stand: models | efforts | colors
+  const dividers = [round(EFFORT_DIVIDER + 0.3), round(LOOK_DIVIDER + 0.3)]
   ;(['fix', 'master'] as const).forEach((job, i) => {
     const y = PANEL.pad + i * (PANEL.row + PANEL.between)
     names.push({ label: job === 'fix' ? 'Fix' : 'Master', y })
-    const start = 0.8 + PANEL.name
-    let x = start
+    let x = MODEL_START
     for (const one of MODELS) {
       const isChosen = family(chooser[job].model) === one.name
       // The chosen one says which version it keeps to: "Opus 5.6". One that follows the newest is the name alone.
@@ -242,26 +245,20 @@ export function chips(chooser: Chooser, tone: Tone = 'dark'): { chips: Chip[]; w
       x += label.length + PANEL.chip + PANEL.gap
     }
     // The same room in both rows, whichever version is named.
-    x = start + MODELS.reduce((sum, one) => sum + one.name.length + PANEL.chip + PANEL.gap, 0) + PANEL.version
-    const first = round(x + 0.3)
-    x += 1.1
+    x = EFFORT_DIVIDER + 1.1
     const taken = efforts(chooser[job].model)
     for (const one of EFFORTS) {
       const isOff = !taken.includes(one.id)
       all.push({ id: `pick:${job}:effort:${one.id}`, x: round(x), y, width: one.name.length + PANEL.chip, label: one.name, isChosen: !isOff && chooser[job].effort === one.id, ...(isOff ? { isOff } : {}) })
       x += one.name.length + PANEL.chip + PANEL.gap
     }
-    const second = round(x + 0.3)
-    x += 1.1
+    x = LOOK_DIVIDER + 1.1
     // The app does not say which of its two looks it is in, so the person says here which one the bar stands on.
     const look = i === 0 ? 'dark' : 'light'
     all.push({ id: `pick:look:tone:${look}`, x: round(x), y, width: 5 + PANEL.chip, label: look === 'dark' ? 'Dark' : 'Light', isChosen: tone === look })
-    x += 5 + PANEL.chip
-    dividers = [first, second]
-    width = Math.max(width, x + 0.6)
   })
 
-  return { chips: all, width: round(width), names, dividers }
+  return { chips: all, width: PANEL_WIDTH, names, dividers }
 }
 
 export type Hover = { job: 'fix' | 'master'; family: string }
@@ -281,7 +278,8 @@ export function card(chooser: Chooser, hover: Hover | undefined, panel: { chips:
   const entries = [...(one.versions.some(each => each.id === one.id) ? [] : [{ label: 'Newest', id: one.id as string }]), ...one.versions]
   const inner = entries.reduce((sum, each) => sum + each.label.length + PANEL.chip, 0) + PANEL.gap * (entries.length - 1)
   const width = round(inner + CARD.pad * 2)
-  const x = round(Math.max(0.4, Math.min(anchor.x - CARD.pad, panel.width - 0.4 - width)))
+  // On the first row the name box already occupies the space before MODEL_START.
+  const x = round(Math.max(hover.job === 'master' ? MODEL_START : 0.4, Math.min(anchor.x - CARD.pad, panel.width - 0.4 - width)))
   const y = round(hover.job === 'fix' ? -CARD.height : anchor.y - CARD.height)
   const top = round(y + (CARD.height - PANEL.row) / 2)
   let at = x + CARD.pad
@@ -350,7 +348,10 @@ function place(props: FloatProps, hasWords: boolean, isShort: boolean, hasCache 
   put({ kind: 'fold', id: 'fold', width: 1.6 }, 0.6)
   if (props.isShut) {
     const one = notice()
-    if (one !== undefined) put(one, 0)
+    if (one !== undefined) {
+      if (x + one.width <= props.columns) put(one, 0)
+      else if (!isShort) return { pieces, isFitting: false }
+    }
 
     return { pieces, isFitting: true }
   }
@@ -376,7 +377,7 @@ function place(props: FloatProps, hasWords: boolean, isShort: boolean, hasCache 
   // The chooser says what it sets while there is room, and is a small mark otherwise.
   const chosen = isNamed ? 'Model/Effort' : '≡'
   // Open, it stays at any width: its mark is what shuts the panel.
-  if (lean < LEAN.chooser || props.chooser.isOpen) right.push([{ kind: 'chooser', id: 'chooser', width: chosen.length + 2, label: chosen }, 0.8])
+  if ((lean < LEAN.chooser && props.columns >= PANEL_WIDTH) || props.chooser.isOpen) right.push([{ kind: 'chooser', id: 'chooser', width: chosen.length + 2, label: chosen }, 0.8])
   const hasUndo = (job: 'fix' | 'master') => lean < LEAN.undo || props.lit === job
   if (hasUndo('fix')) right.push([{ kind: 'undo', id: 'undo-fix', width: 3.2, isLit: props.lit === 'fix' }, 0.6])
   if (lean < LEAN.fix) right.push([{ kind: 'button', id: 'fix', width: said(props.fix).length + 3, label: said(props.fix) }, 1.1])
@@ -408,11 +409,25 @@ export function layout(props: FloatProps) {
     if (placed.isFitting) return placed.pieces
   }
 
-  return place(props, false, true, false, false, false, MOST_LEAN).pieces
+  // Below the smallest normal layout, keep the fold and any active Undo.
+  // Leave out a control that would be partially visible or clickable off the edge.
+  const last = place(props, false, true, false, false, false, MOST_LEAN).pieces
+  const kept: Piece[] = []
+  let next = BLEED
+  for (const piece of last) {
+    if (piece.kind === 'chooser' && props.columns < PANEL_WIDTH) continue
+    if (next + piece.width > props.columns) continue
+    const x = piece.kind === 'button' ? round(props.columns - piece.width) : round(next)
+    kept.push({ ...piece, x })
+    next = round(x + piece.width + 0.6)
+  }
+
+  return kept
 }
 
 /** Which piece a press at this cell lands on. The fold arrow takes the bar's whole height, a button its own rows. */
 export function hit(pieces: Piece[], x: number, y: number): string | undefined {
+  if (!Number.isFinite(x) || !(y >= 0 && y < ROWS)) return undefined
   const top = (ROWS - BUTTON_ROWS) / 2
   for (const piece of pieces) {
     if (!('id' in piece) || x < piece.x || x >= piece.x + piece.width) continue

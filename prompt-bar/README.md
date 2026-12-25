@@ -4,10 +4,10 @@ One bar above the Claude Code prompt box, in the terminal, the Desktop app's Cod
 
 - Rings: how full the context window is, and how much of the 5-hour and 7-day limits is used. They fill green, then yellow, then red: context from 60% and 80%, the two limits from 70% and 90%. A dash means Claude Code has no number yet. In a narrow bar "context" is written "ctx", so every ring keeps a name.
 - Prompt cache: `warm` with the minutes left, or `cold`. The line above it is as long as the time left: green, yellow from 25 minutes, red from 10. The time comes from Claude Code itself.
-- **Fix Text**: fixes spelling and grammar and splits several requests into clear points. Adds nothing. If a link, path, number or piece of code would change, your draft stays as it is.
-- **Master prompt**: rewrites the draft into a deeper prompt (what a pro would add, where to start, which tools, how to prove it) and puts it back for you to read. Four short notes on that appear in the chat and are not sent.
+- **Fix Text**: fixes spelling and grammar and splits several requests into clear points. Adds nothing. If a link, path, number, quote or piece of code would change, or a "don't" would go missing, your draft stays as it is and the new text is shown in the chat.
+- **Master prompt**: rewrites the draft into a deeper prompt (what a pro would add, where to start, which tools, how to prove it) and puts it back for you to read. Four short notes on that appear in the chat and are not sent. A restriction or an attachment that the rewrite left out is put back at its end; a link or a number that it left out is named. Nothing to work with: it says why, and a second press rewrites the draft anyway.
 
-Neither button sends anything. Each has its own **Undo** on its left, which goes back one press at a time until you send. In the Desktop app it is a square, white when it can act; in VS Code and on phones it is a `↶` button, dim until it can. The terminal shows `↶` only when it can.
+Neither button sends anything. Each has its own **Undo** on its left, which goes back one press at a time until you send. If you typed after the rewrite, it leaves your newer text alone. If you changed the draft while a button was working, the draft stays and the new text is in the chat. In the Desktop app it is a square, white when it can act; in VS Code and on phones it is a `↶` button, dim until it can. The terminal shows `↶` only when it can.
 
 **Side chat**, beside the bar in the desktop app, puts `/btw` in front of your draft; press Enter and it opens in a side chat. A second press takes `/btw` off again. It needs free room to the right of the prompt box; Ctrl+; opens a side chat too.
 

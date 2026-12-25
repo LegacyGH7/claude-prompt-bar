@@ -1,80 +1,142 @@
-// Is there a newer release, and putting it in place with Claude Code's own plugin commands. Nothing else is downloaded or run.
-
+// Release checks are advisory. Only an explicit press may run Claude's plugin commands.
 import type { EngineInterface, RenderSurface } from 'claude-code'
 
-const LATEST = 'https://api.github.com/repos/LegacyGH7/claude-prompt-bar/releases/latest'
+const REPO = 'LegacyGH7/claude-prompt-bar'
+const LATEST = 'https://api.github.com/repos/' + REPO + '/releases/latest'
 const DAY = 24 * 60 * 60_000
-// The program's own file: `claude`, or a native install's `claude/versions/<version>`.
-const OWN = /[\\/](claude(\.exe)?|claude[\\/]versions[\\/][^\\/]+)$/i
 
-type Release = { at: number; tag: string }
-
-/** `<name>@<marketplace>` for an installed copy; a folder loaded by hand has nothing to update. */
+/** Only accept a single marketplace name and the expected plugin, never options or paths. */
 export function installed(root: string, name: string): { market: string; id: string } | undefined {
-  const found = /[\\/]plugins[\\/]cache[\\/]([^\\/]+)[\\/]([^\\/]+)[\\/][^\\/]+[\\/]?$/.exec(root)
+  if (name !== 'prompt-bar' || !/^(?:[A-Za-z]:[\\/]|\/)/.test(root) || /[\x00-\x1f]|[\\/]\.\.?[\\/]/.test(root)) return undefined
+  const found = /[\\/]plugins[\\/]cache[\\/]([a-zA-Z0-9][a-zA-Z0-9._-]*)[\\/]prompt-bar[\\/]([^\\/]+)[\\/]?$/.exec(root)
+  if (!found || found[1]!.endsWith('.') || !valid(found[2])) return undefined
 
-  return found?.[2] === name ? { market: found[1]!, id: `${name}@${found[1]}` } : undefined
+  return { market: found[1]!, id: name + '@' + found[1] }
+}
+
+function valid(version: unknown): version is string {
+  return typeof version === 'string' && /^v?(?:0|[1-9]\d{0,8})(?:\.(?:0|[1-9]\d{0,8})){2}$/.test(version)
 }
 
 export function isNewer(latest: string, own: string): boolean {
-  const numbers = (version: string) => /^v?(\d+)\.(\d+)\.(\d+)$/.exec(version)?.slice(1).map(Number)
+  if (!valid(latest) || !valid(own)) return false
+  const numbers = (version: string) => version.replace(/^v/, '').split('.').map(Number)
   const [a, b] = [numbers(latest), numbers(own)]
-  if (!a || !b) return false
   const i = a.findIndex((n, at) => n !== b[at])
 
   return i >= 0 && a[i]! > b[i]!
 }
 
-/** The newer version's number, if a release is ahead of this copy. GitHub is asked once a day and told nothing. */
+// Dedupe overlapping checks per plugin root. The host's engine handle cannot be used as a map key.
+const checking = new Map<string, Promise<string | undefined>>()
 export async function check($: EngineInterface): Promise<string | undefined> {
-  if (await $.env.get('CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC')) return undefined
-  const now = await $.clock.now()
-  let release = (await $.store.get('release')) as Release | undefined
-  if (!release || now - release.at >= DAY) {
-    const reply = await $.http.fetch(LATEST, { headers: { 'user-agent': 'prompt-bar' }, timeoutMs: 10_000 })
-    release = { at: now, tag: reply.ok ? String(JSON.parse(reply.text).tag_name) : '' }
-    await $.store.set('release', release)
+  const root = $.plugin.root
+  const lookup = async () => {
+    const manifest = JSON.parse(String(await $.fs.read(root + '/.claude-plugin/plugin.json')))
+    if (!valid(manifest?.version) || (manifest.name !== undefined && manifest.name !== 'prompt-bar')) return undefined
+    const now = await $.clock.now()
+    if (!Number.isSafeInteger(now) || now < 0) return undefined
+    const cached = await $.store.get('release') as { at: number; tag: string } | undefined
+    let tag = cached?.tag
+    if (!cached || !valid(tag) || !Number.isSafeInteger(cached.at) || cached.at < 0 || now < cached.at || now - cached.at >= DAY) {
+      const reply = await $.http.fetch(LATEST, { headers: { 'user-agent': 'prompt-bar' }, timeoutMs: 10_000 })
+      if (!reply.ok || reply.status !== 200 || typeof reply.text !== 'string' || reply.text.length > 256_000) return undefined
+      const release = JSON.parse(reply.text)
+      if (!valid(release?.tag_name) || release.draft || release.prerelease) return undefined
+      tag = release.tag_name as string
+      await $.store.set('release', { at: now, tag })
+    }
+
+    return isNewer(tag, manifest.version) ? tag.replace(/^v/, '') : undefined
   }
-  const { version } = JSON.parse(String(await $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`)))
 
-  return isNewer(release.tag, String(version)) ? release.tag.replace(/^v/, '') : undefined
+  try {
+    if (await $.env.get('CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC')) return undefined
+    const pending = checking.get(root)
+    if (pending) return await pending
+    const request = lookup().finally(() => checking.delete(root))
+    checking.set(root, request)
+    return await request
+  } catch {
+    // A failed background check must leave the bar usable and the next session free to retry.
+    return undefined
+  }
 }
 
-// The program running this session. `claude` is not on PATH everywhere (VS Code ships its own), so ask who started a child.
-async function program($: EngineInterface): Promise<string> {
-  const argv = (await $.env.get('OS')) === 'Windows_NT'
-    ? ['powershell', '-NoProfile', '-NonInteractive', '-Command', '[Console]::OutputEncoding=[Text.Encoding]::UTF8; (Get-Process -Id (Get-CimInstance Win32_Process -Filter "ProcessId=$PID").ParentProcessId).Path']
-    : ['sh', '-c', 'readlink "/proc/$PPID/exe" || ps -o comm= -p "$PPID"']
-  const found = await $.process.run(argv, { cwd: $.plugin.root, timeoutMs: 20_000 }).catch(() => undefined)
-  const path = found?.stdout.trim() ?? ''
-
-  return OWN.test(path) ? path : 'claude'
+// The program running this session. "claude" is not on PATH everywhere (VS Code ships its own), so a child is asked who
+// started it. Where that is not claude's own file (a Mac gives the bare name, an npm install says node), PATH has it.
+function probe(windows: boolean, system: string): string[] {
+  return windows
+    ? [system + '\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
+      '[Console]::OutputEncoding=[Text.Encoding]::UTF8; $p=(Get-Process -Id (Get-CimInstance Win32_Process -Filter "ProcessId=$PID").ParentProcessId).Path; if ($p -notmatch "claude(\\.exe)?$|claude\\\\versions\\\\[^\\\\]+$") { $p=(Get-Command claude.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source }; $p']
+    : ['/bin/sh', '-c', 'p=$(readlink "/proc/$PPID/exe" || ps -o comm= -p "$PPID"); case "$p" in /*/claude|/*/claude/versions/*[0-9]) echo "$p" ;; *) command -v claude ;; esac']
 }
 
-/** Loads the new version into the running session, where a mod can: a terminal. VS Code and the desktop app refuse the command. */
+function program(windows: boolean, stdout: string): string {
+  const path = stdout.trim()
+  const own = windows
+    ? /^[a-z]:\\(?:[^\\]+\\)*(?:claude\.exe|claude\\versions\\[^\\]+)$/i
+    : /^\/(?:[^/]+\/)*(?:claude|claude\/versions\/[^/]+)$/
+  // Never a bare name: that could start a file of the same name in the folder.
+  if (!own.test(path) || /[\x00-\x1f]|[\\/]\.\.?[\\/]/.test(path)) throw new Error()
+
+  return path
+}
+
+/** Only terminals can reload. Keep the session when a rewrite or Undo depends on it. */
 export async function load($: EngineInterface, surface: RenderSurface, holdsUndo = false): Promise<boolean> {
   if (surface !== 'terminal' || holdsUndo) return false
-
-  return $.command.run({ command: 'reload-plugins', args: '' }).then(() => true, () => false)
+  try {
+    await $.command.run({ command: 'reload-plugins', args: '' })
+    return true
+  } catch {
+    return false
+  }
 }
 
-/** Refreshes the marketplace, then the plugin, and checks that `wanted` arrived. It is used once plugins are reloaded. */
-export async function apply($: EngineInterface, wanted: string): Promise<void> {
+type Copy = { id: string; version: string; scope?: string; installPath?: string }
+
+/** Refreshes the marketplace, then the plugin, and answers the version that Claude Code then lists. It runs after a reload. */
+export async function apply($: EngineInterface, wanted: string): Promise<string> {
   const copy = installed($.plugin.root, $.plugin.name)
   if (!copy) throw new Error('this copy was loaded from a folder, so update it there')
-  const claude = await program($)
-  // From the plugin's own folder: Windows looks for a bare program name in the current one first.
-  const run = async (...args: string[]) => {
-    const ran = await $.process.run([claude, ...args], { cwd: $.plugin.root, timeoutMs: 180_000 })
-    if (ran.exitCode !== 0) throw new Error((ran.stderr || ran.stdout).trim().split('\n').pop() || `claude ${args.join(' ')} failed`)
-
-    return ran.stdout
-  }
-  await run('plugin', 'marketplace', 'update', copy.market)
-  await run('plugin', 'update', copy.id)
-  // "Already at the latest" also exits 0, when the marketplace is behind the release.
-  const list = JSON.parse(await run('plugin', 'list', '--json')) as { id: string; version: string }[]
-  if (!list.some(one => one.id === copy.id && !isNewer(wanted, one.version))) {
-    throw new Error(`your marketplace does not have ${wanted} yet`)
+  if (!valid(wanted)) throw new Error('invalid release version')
+  let failure = 'could not find the running Claude program'
+  try {
+    const windows = (await $.env.get('OS')) === 'Windows_NT'
+    const system = (windows && await $.env.get('SystemRoot')) || 'C:\\Windows'
+    const found = await $.process.run(probe(windows, system), { cwd: $.plugin.root, timeoutMs: 20_000 })
+    const claude = program(windows, found.stdout)
+    const run = async (...args: string[]) => {
+      const ran = await $.process.run([claude, 'plugin', ...args], { cwd: $.plugin.root, timeoutMs: 180_000 })
+      if (ran.exitCode !== 0) throw new Error()
+      return ran.stdout
+    }
+    // The same plugin can be installed for the person and for a project: the one that runs here is the one to update.
+    const plain = (path: unknown) => String(path).replace(/[\\/]+/g, '/').replace(/\/$/, '').toLowerCase()
+    const listed = async (scope?: string) => {
+      const all = (JSON.parse(await run('list', '--json')) as Copy[]).filter(one => one?.id === copy.id && valid(one.version))
+      const own = scope !== undefined ? all.find(one => one.scope === scope)
+        : all.find(one => plain(one.installPath) === plain($.plugin.root)) ?? all[0]
+      if (!own) throw new Error()
+      return { scope: own.scope, version: own.version.replace(/^v/, '') }
+    }
+    failure = 'could not find the installed copy'
+    const { scope, version: current } = await listed()
+    if (!isNewer(wanted, current)) return current
+    failure = 'could not refresh the marketplace. Check your connection'
+    await run('marketplace', 'update', copy.market)
+    failure = 'Claude Code could not update Prompt Bar. Try the two commands in the README'
+    await run('update', copy.id, ...(/^(?:user|project|local|managed)$/.test(scope ?? '') ? ['--scope', scope!] : []))
+    failure = 'could not confirm the installed version'
+    const { version } = await listed(scope)
+    if (isNewer(wanted, version)) {
+      failure = 'your marketplace does not have ' + wanted + ' yet'
+      throw new Error()
+    }
+    return version
+  } catch {
+    // What a program prints can hold paths and names: the step that failed is said, and nothing of that.
+    throw new Error(failure)
   }
 }

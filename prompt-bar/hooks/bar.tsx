@@ -4,69 +4,76 @@ import { BUTTON_ROWS, CARD, type Card, card, CELL, CHEVRON, chevronRows, type Ch
 import { CELLS, left } from './gauge'
 
 // `card` is the family whose versions are shown: the one the pointer rests on, or has gone up from onto its card.
-type State = { over?: string; down?: string; shown?: number; isClosing?: boolean; isDone?: boolean; card?: Hover }
+type State = { over?: string; down?: string; shown?: number; isClosing?: boolean; isDone?: boolean; card?: Hover; panel?: 'closed' | 'open' | 'narrow' }
 
 // The chooser's panel grows and shrinks in this many steps, one to a tick.
 export const STEPS = 4
 export const TICK_MS = 30
-// What the one ticker reads: it is started once and outlives every call of the function below.
-const live = { isOpen: false }
-// Pointer events can arrive before a redraw. Track the press immediately.
-let pressed: string | undefined
 
 // The desktop bar with no frame, floating above the message box. This spot takes boxes and letters only, so the
 // rings are drawn pixel by pixel in small boxes and the buttons are boxes that this module presses by itself.
 // The app pads every outlined box by itself, which leaves the words no room: each one here says padding 0.
 const Bar: ClientModule<FloatProps, State> = (props, surface) => {
   const { Box, Text } = surface.elements
-  const now = surface.state ?? {}
+  const now = { ...surface.state }
+  const initial = surface.state === undefined
   const c = PALETTES[props.tone]
   const pieces = layout(props)
   const isOpen = props.chooser.isOpen
-  live.isOpen = isOpen
   const panel = chips(props.chooser, props.tone)
-  const shown = isOpen ? Math.min(STEPS, now.shown ?? 0) : 0
+  const fits = props.columns >= panel.width
+  const mode = !isOpen ? 'closed' : fits ? 'open' : 'narrow'
+  if (now.panel !== mode) {
+    if (now.panel !== undefined) {
+      now.shown = 0
+      now.isClosing = now.isDone = false
+      now.card = now.down = now.over = undefined
+    }
+    now.panel = mode
+    surface.setState(now)
+  }
+  // Events can arrive together before a redraw. Carry the press across redraws in this client's state.
+  let pressed = now.down
+  const shown = isOpen && fits ? Math.min(STEPS, now.shown ?? 0) : 0
   // The panel stands over the bar's right end; the bar itself is the bottom rows of the region.
   const above = isOpen ? LIFT : 0
   const panelLeft = Math.max(0, props.columns - panel.width)
   // A family's versions, once the panel stands open.
   const open = shown === STEPS ? card(props.chooser, now.card, panel) : undefined
 
-  if (surface.state === undefined) {
-    pressed = undefined
+  if (initial) {
     // One ticker for the instance's life. It does nothing but while the panel is on its way open or shut.
     surface.every(TICK_MS, () => {
       const state = surface.state ?? {}
       const at = state.shown ?? 0
-      if (!live.isOpen) {
-        // The hooks module took the panel away: what is left of its opening is forgotten.
-        if (at !== 0 || state.isClosing || state.isDone) surface.setState({ over: state.over, down: state.down })
-        return
-      }
-      if (state.isDone) return
-      const goal = state.isClosing ? 0 : STEPS
+      if (state.panel === 'closed' || state.isDone) return
+      // On resize, give the panel's space back once through the normal close message.
+      const closing = state.isClosing || state.panel === 'narrow'
+      const goal = closing ? 0 : STEPS
       if (at !== goal) surface.setState({ ...state, shown: at + Math.sign(goal - at) })
-      else if (state.isClosing) {
+      else if (closing) {
         // Shut all the way: now the hooks module can give the room back.
         surface.setState({ ...state, isClosing: false, isDone: true })
         surface.post({ press: 'chooser-shut' })
       }
     })
-    surface.setState({})
   }
 
+  const covered = (covering: Card | undefined, x: number, width: number) =>
+    covering !== undefined && x < covering.x + covering.width && x + width > covering.x
   const inside = (box: { x: number; y: number; width: number }, tall: number, x: number, y: number) =>
     x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + tall
   surface.onPointer(event => {
     if (event.type === 'leave') {
       pressed = undefined
-      if (now.over !== undefined || now.down !== undefined || now.card !== undefined) surface.setState({ ...now, over: undefined, down: undefined, card: undefined })
+      surface.setState({ ...now, over: undefined, down: undefined, card: undefined })
       return
     }
     const [x, y] = [event.fine?.x ?? event.x + 0.5, event.fine?.y ?? event.y + 0.5]
     let id: string | undefined
     let hover = now.card
-    if (y >= above) {
+    if (!(x >= 0 && x < props.columns && y >= 0 && y < above + ROWS)) hover = undefined
+    else if (y >= above) {
       id = hit(pieces, x, y - above)
       hover = undefined
     } else if (shown < STEPS) hover = undefined
@@ -75,7 +82,8 @@ const Bar: ClientModule<FloatProps, State> = (props, surface) => {
       const [px, py] = [x - panelLeft, y - CARD.rows]
       if (open !== undefined && inside(open, open.height, px, py)) id = open.chips.find(one => inside(one, PANEL.row, px, py))?.id
       else {
-        const under = panel.chips.find(one => inside(one, PANEL.row, px, py))
+        const under = panel.chips.find(one => inside(one, PANEL.row, px, py)
+          && !(open?.job === 'master' && one.y === PANEL.pad && covered(open, one.x, one.width)))
         const [, job, kind] = under?.id.split(':') ?? []
         if (under !== undefined && kind === 'model' && (job === 'fix' || job === 'master')) {
           // Resting on a family opens its versions.
@@ -106,7 +114,11 @@ const Bar: ClientModule<FloatProps, State> = (props, surface) => {
       }
       surface.setState({ ...now, over: id, down: undefined, card: hover })
       if (id !== undefined) surface.post({ press: id })
-    } else if (id !== now.over || !isSame) surface.setState({ ...now, over: id, card: hover })
+    } else {
+      const cancel = pressed !== undefined && pressed !== id
+      if (cancel) pressed = undefined
+      if (cancel || id !== now.over || !isSame || now.down !== pressed) surface.setState({ ...now, over: id, down: pressed, card: hover })
+    }
   })
 
   const button = (width: number, label: string, ink: string, back: string, key: string) => (
@@ -234,7 +246,7 @@ const Bar: ClientModule<FloatProps, State> = (props, surface) => {
   )
   // With `covering`, the card of the row below stands on this row, and what it covers is not drawn.
   const line = (name: { label: string; y: number }, covering?: Card) => {
-    const isHidden = (x: number, width: number) => covering !== undefined && x < covering.x + covering.width && x + width > covering.x
+    const isHidden = (x: number, width: number) => covered(covering, x, width)
     const parts: { x: number; width: number; drawn: ReturnType<typeof chip> }[] = []
     for (const one of panel.chips.filter(each => each.y === name.y)) if (!isHidden(one.x, one.width)) parts.push({ x: one.x, width: one.width, drawn: chip(one) })
     // A line between the models, the efforts and the bar's colors.

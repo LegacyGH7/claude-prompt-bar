@@ -4,7 +4,7 @@ import { grew, lost } from '../hooks/fix'
 import { STEPS, TICK_MS } from '../hooks/bar'
 import { BLEED, CARD, card, chips, efforts, fit, hit, layout, LIFT, MODELS, offers, PAD, PALETTES, PANEL, RING, ringRows, ROWS, START, version, WIDER } from '../hooks/float'
 import { cell, CONTEXT, GREEN, left, LIMIT, line, RED, ring, share, stretches, YELLOW } from '../hooks/gauge'
-import { ask, clean, isCut, parts, same } from '../hooks/master'
+import { ask, clean, isCut, parts, same, SYSTEM } from '../hooks/master'
 import { fell, rose, stand } from '../hooks/stand'
 import { register, rewrite } from '../hooks/register'
 
@@ -31,6 +31,8 @@ type World = {
   copied: string[]
   logs: string[]
   usage: Record<string, unknown>
+  summary?: Record<string, unknown>
+  breakdowns: string[]
   answer: () => unknown
   store: Record<string, unknown>
   release: string
@@ -56,12 +58,16 @@ function world(on: Parameters<Parameters<typeof test>[1] & ((...a: any[]) => unk
     },
     answer: () => ({ isAnswered: true, text: 'Build an outstanding landing page.', usage: {} }),
     store: {},
+    breakdowns: [],
     release: 'v0.4.0',
     asked: [],
     ...over,
   }
   const hook = on as any
-  hook('session.usage', () => ({ value: w.usage }))
+  hook('session.usage', (_: unknown, e: any) => {
+    if (e.breakdown) w.breakdowns.push(e.breakdown)
+    return { value: e.breakdown && w.summary ? w.summary : w.usage }
+  })
   hook('session.messages', () => ({ value: [{ role: 'user', text: 'It is for my bakery', toolUses: [] }] }))
   hook('prompt.read', () => ({ value: { text: w.draft, cursor: w.draft.length } }))
   hook('prompt.fill', (_: unknown, e: { text: string }) => {
@@ -71,7 +77,9 @@ function world(on: Parameters<Parameters<typeof test>[1] & ((...a: any[]) => unk
   hook('prompt.submit', (_: unknown, e: { text: string }) => ({ text: e.text }))
   hook('model.complete', async (_: unknown, e: any) => {
     w.calls.push(e)
-    return { value: await w.answer() }
+    const reply: any = await w.answer()
+    // Master prompt answers inside its tag; a test that is not about that writes the text alone.
+    return { value: e.system === SYSTEM && reply?.text && !reply.text.includes('<') ? { ...reply, text: `<prompt>${reply.text}</prompt>` } : reply }
   })
   hook('ui.toast', (_: unknown, e: { text: string }) => {
     w.toasts.push(e.text)
@@ -135,7 +143,7 @@ for (const surface of SURFACES) {
       mock.clock(on)
       world(on, { usage: { startedAt: 0, context: { window: 200_000 }, rateLimits: [] } })
       const ui = await $.ui.mount({ ...BAND, surface })
-      expect(await words(ui)).toEqual(['– context', '– 5h', '– 7d', 'cold cache'])
+      expect(await words(ui)).toEqual(['– context', '– 5h', '– 7d', '– cache'])
       await ui.unmount()
     })
 
@@ -264,7 +272,8 @@ for (const surface of SURFACES) {
       w.answer = () => ({ isAnswered: true, text: 'Set it to 54, please.', usage: {} })
       await ui.press({ key: 'fix' })
       expect(w.draft).toBe('set it too 45 pls')
-      expect(w.toasts[0]).toContain('"45"')
+      expect(w.toasts[0]).toContain('45')
+      expect(w.logs[0]).toContain('Set it to 54')
       w.answer = () => ({ isAnswered: true, text: `Sure, 45 it is. ${'Here is how. '.repeat(20)}`, usage: {} })
       await ui.press({ key: 'fix' })
       expect(w.draft).toBe('set it too 45 pls')
@@ -288,7 +297,7 @@ for (const surface of SURFACES) {
       await ui.unmount()
     })
 
-    test('a draft edited meanwhile is kept; the rewrite goes to the clipboard', async ($, on) => {
+    test('a draft edited meanwhile is kept, and the rewrite is in the chat', async ($, on) => {
       mock.clock(on)
       const w = world(on)
       w.answer = () => {
@@ -298,7 +307,8 @@ for (const surface of SURFACES) {
       const ui = await $.ui.mount({ ...BAND, surface })
       await ui.press({ key: 'master' })
       expect(w.draft).toBe('make a landing page, in blue')
-      expect(w.copied).toEqual(['Better.'])
+      expect(w.copied).toEqual([])
+      expect(w.logs.at(-1)).toContain('Better.')
       await ui.unmount()
     })
 
@@ -308,7 +318,8 @@ for (const surface of SURFACES) {
       const ui = await $.ui.mount({ ...BAND, surface })
       await ui.press({ key: 'master' })
       expect(w.draft).toBe('make a landing page')
-      expect(w.toasts[0]).toContain('overloaded 529')
+      expect(w.toasts[0]).toContain('529')
+      expect(w.toasts[0]).toContain('overloaded')
       expect(w.logs[0]).toContain('529')
       expect((await ui.find({ key: 'master' }))?.text).toContain('Master prompt')
       w.answer = () => ({ isAnswered: true, text: '<prompt>Build a page.</prompt>', usage: {} })
@@ -323,7 +334,7 @@ for (const surface of SURFACES) {
       const ui = await $.ui.mount({ ...BAND, surface })
       await ui.press({ key: 'master' })
       expect(w.draft).toBe('make a landing page')
-      expect(w.logs[0]).toContain('cut off')
+      expect(w.logs[0]).toContain('incomplete')
       await ui.unmount()
     })
   })
@@ -551,8 +562,8 @@ test('the notes go to the chat and only the prompt goes in the box', async ($, o
   await ui.unmount()
 })
 
-test('a reply without the tags is still the prompt, and tags inside a prompt stay', () => {
-  expect(parts('Just do it.')).toEqual({ notes: undefined, prompt: 'Just do it.' })
+test('a reply without the tags is no prompt, and tags inside a prompt stay', () => {
+  expect(isCut('Just do it.')).toBe(true)
   expect(parts(NOTED).prompt.trim()).toBe('Build the page.')
   expect(parts('<prompt>\nKeep the <notes> tag in a.xml\n</prompt>').prompt.trim()).toBe('Keep the <notes> tag in a.xml')
   expect(parts('<prompt>\nKeep <notes>mine</notes>\n</prompt>').prompt.trim()).toBe('Keep <notes>mine</notes>')
@@ -561,7 +572,6 @@ test('a reply without the tags is still the prompt, and tags inside a prompt sta
     expect(parts(wrapped).prompt.trim()).toBe('Build the page.')
     expect(parts(wrapped).notes).toContain('test on a phone')
   }
-  expect(parts('<notes>n</notes>\nDo X').prompt.trim()).toBe('Do X')
 })
 
 test('one exact model and a reasoning level can be chosen', { options: { model: 'claude-opus-4-8', effort: 'max' } }, async ($, on) => {
@@ -774,6 +784,30 @@ test('a pending Master rewrite cannot replace an identical draft in a subsequent
   expect(draft).toBe('same draft')
 })
 
+test('desktop context uses the live compact window, not a hard-coded fraction of the model', FLOAT, async ($, on) => {
+  const clock = mock.clock(on)
+  const context = { tokens: 252400, window: 1000000, percent: 25 }
+  const w = world(on, {
+    usage: { ...{ startedAt: 0 }, context, rateLimits: [{kind:'five_hour', percentUsed:99, resetsAt:'1970-01-01T00:00:14Z'}] },
+    summary: { context: { ...context, breakdown: { rawMaxTokens:400000, totalTokens:275000 } } },
+  })
+  await $.session.start({ cwd:'/', surface:'desktop', isInteractive:true })
+  const {ui,band} = await floated($)
+  const labels = async () => ((await ui.find({key:'bar'})) as any).props.props.gauges.map((g:any)=>g.shown)
+  await clock.advance(1000)
+  expect(await labels()).toEqual(['63%','99%','–'])
+  await clock.advance(15000)
+  expect(await labels()).toEqual(['63%','–','–'])
+  expect(w.breakdowns).toEqual(['summary'])
+  w.summary = { context: { ...context, breakdown: {rawMaxTokens:500000} } }
+  await $.session.start({ cwd:'/', surface:'desktop', isInteractive:true })
+  await clock.advance(1000)
+  expect((await labels())[0]).toBe('50%')
+  expect(w.breakdowns).toEqual(['summary','summary'])
+  await ui.unmount()
+  await band?.unmount()
+})
+
 test('a blank usage feed will not block a later successful measurement', FLOAT, async ($, on) => {
   mock.clock(on)
   const w = world(on, { usage: {} })
@@ -922,11 +956,11 @@ test('a ring is worked out once for its number: the app redraws the bar whenever
   expect(ringRows(41, CONTEXT, 'light')).not.toBe(first)
 })
 
-test('a reply cut off half way is told from a whole one and from one without tags', () => {
+test('a reply cut off half way is told from a whole one', () => {
   expect(isCut('<notes>\n1. x\n</notes>\n<prompt>\nBuild the')).toBe(true)
   expect(isCut('<notes>\n1. A pro would')).toBe(true)
   expect(isCut('<notes>\n1. x\n</notes>\n<prompt>\nBuild it.\n</prompt>')).toBe(false)
-  expect(isCut('Build it.')).toBe(false)
+  expect(isCut('Build it.')).toBe(true)
 })
 
 test('the model sees the end of a long answer, where its options stand', () => {

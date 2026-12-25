@@ -1,8 +1,8 @@
 import type { EngineInterface, ModelEffort, Register, RenderSurface } from 'claude-code'
 
-import { askFix, FIX_SYSTEM, grew, lost } from './fix'
+import { askFix, FIX_SYSTEM, grew, isCommand, lost } from './fix'
 import { cell, CELLS, chevron, CONTEXT, DIVIDER, FOLD_HEIGHT, FOLD_WIDTH, level, LIMIT, line, LINE_HEIGHT, LINE_WIDTH, type Marks, ring, share, UNDO_SIZE, undoSquare } from './gauge'
-import { BLEED, brief, type Chooser, EFFORTS, efforts, fit, type FloatProps, LIFT, offers, PAD, ROWS, START, type Tone, WIDER } from './float'
+import { BLEED, brief, type Chooser, EFFORTS, efforts, fit, type FloatProps, LIFT, offers, PAD, PANEL_WIDTH, ROWS, START, type Tone, WIDER } from './float'
 import { ask, clean, isCut, parts, same, SYSTEM } from './master'
 import { fell, RETRY_MS, rose, stand } from './stand'
 import { apply, check, load } from './update'
@@ -43,6 +43,14 @@ const SHORT_BUSY = { fix: 'Fix…', master: 'Master…' } as const
 
 let working: Job | undefined
 let turn = 0
+let session = 0
+let drawing = 0
+let recovery: { cancel(): void } | undefined
+let updateCheck: { cancel(): void } | undefined
+let contextCheck: { cancel(): void } | undefined
+let windowSample: { model: number; effective?: number; measuredAt: number } | undefined
+let windowChanged = false
+let writing = false
 let replaced: { job: Job; draft: string; result: string }[] = [] // newest first to undo
 let ticking: { cancel: () => void } | undefined
 let latest: string | undefined // the released version that is ahead of this copy
@@ -52,18 +60,56 @@ let declined: string | undefined // the draft Master prompt last left as it was:
 let isChoosing = false // the floating bar's chooser of models is open
 let bandColumns: number | undefined // the width the app gives the bar's row: the message box's, less the frame's padding
 
-async function keep($: EngineInterface, surface: RenderSurface, text: string, why: string) {
-  // The rewrite is paid for: it is never thrown away.
-  const copied = await $.ui.copy({ text, surface }).catch(() => undefined)
-  if (copied?.isCopied) {
-    $.ui.toast(`${why} The new text is on your clipboard.`, { timeoutMs: 8000 })
-  } else {
-    $.ui.toast(`${why} The new text is in the chat above.`, { timeoutMs: 8000 })
-    $.ui.log(text)
+function failure(name: string, status: number | null | undefined, reason: string) {
+  const code = typeof status === 'number' && Number.isInteger(status) ? status : 0
+  const advice: Record<number, string> = {
+    400: 'Check the selected version, reasoning level and spending limit.',
+    401: 'Check your Claude sign-in.',
+    403: 'Access denied. Check your plan or choose an allowed version.',
+    404: 'Model unavailable. Choose a supported version in Model/Effort or plugin settings.',
+    408: 'Request timed out. Check your connection before retrying.',
+    429: 'Usage or rate limit reached. Wait for the limit to reset.',
+    529: 'Claude is overloaded. Try later.',
+  }
+  const detail = advice[code] ?? (code >= 500 ? 'Claude service unavailable. Try later.'
+    : reason === 'aborted' ? 'It took too long. A lower reasoning level is quicker.' : reason === 'empty-reply' ? 'The model sent nothing back. Press it again.' : 'Check the connection and model settings.')
+  return `${name}${code ? ' (' + code + ')' : ''}. ${detail} Your draft is unchanged.`
+}
+
+const alike = (a: string, b: string) => a.replace(/\r\n/g, '\n') === b.replace(/\r\n/g, '\n')
+
+/**
+ * Puts a text in the box only while the box still holds `expected`. The app reads and writes in two steps, so this
+ * keeps them as close together as they go, and never two buttons at once.
+ */
+async function replaceCurrent($: EngineInterface, started: number, expected: string, text: string): Promise<'done' | 'changed' | 'refused' | 'unsure'> {
+  if (writing || started !== turn) return 'refused'
+  writing = true
+  try {
+    const now = (await $.prompt.read()).text
+    if (started !== turn || !alike(now, expected)) return 'changed'
+    const filled = await $.prompt.fill({ text, mode: 'replace' })
+    if (filled.isFilled) return 'done'
+
+    if (filled.refusal !== 'unanswered') return 'refused'
+    // The app can put the text in and not say so in time, or put it in later still.
+    return alike((await $.prompt.read()).text, text) ? 'done' : 'unsure'
+  } finally {
+    if (started === turn) writing = false
   }
 }
 
+// A rewrite that cannot go in the box is paid for: it is shown in the chat, never thrown away. The clipboard is the person's own.
+function show($: EngineInterface, name: string, why: string, text: string) {
+  $.ui.toast(`${why} The new text is in the chat.`, { timeoutMs: 10_000 })
+  $.ui.log(`${name}: ${why} The new text:\n${text}`)
+}
+
+// The model's own words for the person to read in their chat: no control characters, and not without end.
+const shorten = (text: string | undefined, most: number) => (text ?? '').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '').trim().slice(0, most)
+
 export async function rewrite($: EngineInterface, surface: RenderSurface, job: Job, defaults: Defaults, isFloating: boolean) {
+  if (writing) return
   if (working !== undefined) {
     // A press that does nothing looks broken.
     $.ui.toast(`${NAME[working]} is still working. Wait for it, then press again.`)
@@ -71,6 +117,7 @@ export async function rewrite($: EngineInterface, surface: RenderSurface, job: J
   }
   working = job
   const started = turn
+  const owner = session
   const name = NAME[job]
   // Some desktop views miss transient notifications. Never log draft text or raw errors.
   const failed = (notice: string, summary = notice) => {
@@ -78,21 +125,29 @@ export async function rewrite($: EngineInterface, surface: RenderSurface, job: J
     $.ui.log(summary)
   }
   try {
+    $.ui.invalidate('ui.render')
     const draft = (await $.prompt.read()).text
+    if (started !== turn) return
     if (draft.trim() === '') {
       $.ui.toast(`Type a draft first, then press ${name}.`)
       return
     }
     // "/compact" and "!ls" are commands; "/Game/Maps/L_Vault looks dark" is a draft that starts with a path.
-    if (/^\s*(\/[\w:-]+(\s|$)|![A-Za-z])/.test(draft)) {
+    if (isCommand(draft)) {
       $.ui.toast(`That is a command, so ${name} left it as it is.`)
       return
     }
-    $.ui.invalidate('ui.render')
     // The replacement row and the floating buttons must use the same saved choices.
-    const selected = isFloating && surface === 'desktop' ? (await choices($, defaults))[job] : defaults[job]
+    const selected = isFloating && surface === 'desktop' ? await choice($, defaults, job) : defaults[job]
+    if (started !== turn) return
+    if (!offers(selected.model) || !EFFORTS.some(one => one.id === selected.effort)) {
+      failed(`${name} paused. Choose a valid model and effort in Model/Effort or plugin settings. No request sent.`)
+      return
+    }
     const model = selected.model
-    const history = job === 'master' ? await recent($) : []
+    // A long draft comes back as long: a character is a token at most.
+    const room = Math.min(32_000, Math.max(8000, draft.length))
+    const request = job === 'master' ? ask(draft, await recent($), same(draft, declined ?? '')) : askFix(draft)
     if (started !== turn) return
     // Retain the preference for the next model, but omit unsupported request fields.
     const effort = efforts(model).length ? fit(selected.effort, model) as ModelEffort : undefined
@@ -100,54 +155,62 @@ export async function rewrite($: EngineInterface, surface: RenderSurface, job: J
       ? $.model.complete({
           model,
           system: FIX_SYSTEM,
-          prompt: askFix(draft),
+          prompt: request,
           // Thinking spends from the same cap.
-          maxTokens: !effort || effort === 'low' ? 8000 : 32_000,
+          maxTokens: !effort || effort === 'low' ? room : 32_000,
           ...(effort ? { effort } : {}),
-          timeoutMs: !effort || effort === 'low' ? 60_000 : 180_000,
+          timeoutMs: (!effort || effort === 'low') && room === 8000 ? 60_000 : 180_000,
         })
       : $.model.complete({
           model,
           system: SYSTEM,
-          prompt: ask(draft, history, same(draft, declined ?? '')),
+          prompt: request,
           // Thinking spends from the same cap, and the higher levels take minutes.
           maxTokens: 32_000,
-          ...(effort ? { effort, thinking: effort !== 'low' } : {}),
+          ...(effort ? { effort } : {}),
+          ...(effort && effort !== 'low' ? { thinking: true } : {}),
           timeoutMs: effort === 'xhigh' || effort === 'max' ? 600_000 : 180_000,
         }))
+    if (session !== owner) return
     if (started !== turn) {
       $.ui.toast(`${name} finished after you sent the message. Your new draft was left alone.`)
       return
     }
-    if (!reply.isAnswered) {
-      const why = reply.reason === 'api-error' ? `${reply.error}${reply.status === null ? '' : ` ${reply.status}`}` : reply.reason
-      const status = reply.reason === 'api-error' && reply.status != null ? ' ' + reply.status : ''
-      failed(`${name} failed (${why}). Your draft is unchanged.`, `${name} failed (${reply.reason}${status}). Your draft is unchanged. Check model availability before retrying.`)
+    if (!reply?.isAnswered) {
+      failed(failure(name, reply?.reason === 'api-error' ? reply.status : undefined, reply?.reason))
       return
     }
-    if (job === 'master' && isCut(reply.text)) {
-      failed(`${name} came back cut off. Your draft is unchanged. Press it again.`)
+    if (typeof reply.text !== 'string') {
+      failed(`${name} returned an invalid reply. Your draft is unchanged.`)
+      return
+    }
+    const cap = job === 'fix' && (!effort || effort === 'low') ? room : 32_000
+    if ((reply.usage?.output_tokens ?? 0) >= cap || (job === 'master' && isCut(reply.text))) {
+      const got = shorten(reply.text, 8000)
+      if (got === '') failed(`${name} came back empty. Your draft is unchanged. Press it again.`)
+      else show($, name, 'It came back incomplete, so your draft was left as it is.', got)
       return
     }
     const { notes, prompt, kept } = job === 'master' ? parts(reply.text) : { notes: undefined, prompt: reply.text, kept: undefined }
     if (kept !== undefined) {
       // Said in the chat as well: a toast is gone in seconds, and not every surface shows one.
       declined = draft
-      $.ui.toast(`${name} left your draft as it is: ${kept} Press it again to rewrite it anyway.`, { timeoutMs: 10_000 })
-      $.ui.log(`${name} did not rewrite your draft: ${kept}\nPress ${name} again to rewrite it anyway, or add what you want done.`)
+      const reason = shorten(kept, 300)
+      $.ui.toast(`${name} left your draft as it is${reason ? ': ' + reason : '.'} Press it again to rewrite it anyway.`, { timeoutMs: 10_000 })
+      $.ui.log(`${name} did not rewrite your draft${reason ? ': ' + reason : '.'} Press ${name} again to rewrite it anyway, or add what you want done.`)
       return
     }
-    const text = clean(prompt, draft)
+    const text = clean(prompt, draft, job)
     if (text === '') {
-      failed(`${name} came back empty. Your draft is unchanged.`)
+      const got = shorten(prompt, 8000)
+      if (got === '') failed(`${name} came back empty. Your draft is unchanged. Press it again.`)
+      else show($, name, 'It came back in a form that cannot go in the box, so your draft was left as it is.', got)
       return
     }
     if (job === 'fix') {
       const gone = lost(draft, text)
       if (gone !== undefined || grew(draft, text)) {
-        const why = gone === undefined ? 'added to your text' : `changed "${gone}"`
-        failed(`Fix Text ${why}, so your draft was left as it is. Press it again to retry.`,
-          'Fix Text left your draft unchanged because the reply changed a protected detail or added too much text.')
+        show($, name, `${gone === undefined ? 'It changed what you asked for' : `It changed "${gone}"`}, so your draft was left as it is.`, text)
         return
       }
       if (text === draft.trim()) {
@@ -162,27 +225,27 @@ export async function rewrite($: EngineInterface, surface: RenderSurface, job: J
       return
     }
     if (job === 'master') declined = undefined
-    const current = (await $.prompt.read()).text
+    const put = await replaceCurrent($, started, draft, text)
     if (started !== turn) return
-    if (current.trimEnd() !== draft.trimEnd()) {
-      await keep($, surface, text, 'You changed the draft meanwhile, so it was left alone.')
-      return
-    }
-    const filled = await $.prompt.fill({ text, mode: 'replace' })
-    if (started !== turn) return
-    if (!filled.isFilled) {
-      await keep($, surface, text, 'The prompt box did not take it.')
+    // The text may still land: then Undo has to know the draft.
+    if (put === 'unsure') replaced.push({ job, draft, result: text })
+    if (put !== 'done') {
+      show($, name, put === 'changed' ? 'You changed the draft meanwhile, so it was left alone.' : 'The prompt box did not take it.', text)
       return
     }
     replaced.push({ job, draft, result: text })
-    $.ui.toast(job === 'fix' ? 'Text fixed. Read it, then send.' : 'Master prompt is in the box. Read it, then send.')
+    const absent = job === 'master' ? lost(draft, text) : undefined
+    $.ui.toast(job === 'fix' ? 'Text fixed. Read it, then send.' : `Master prompt is in the box${absent === undefined ? '' : `, but without "${absent.slice(0, 60)}"`}. Read it, then send.`, absent === undefined ? undefined : { timeoutMs: 10_000 })
     // A line in the chat for the person to read; it is not sent to the model.
-    if (notes) $.ui.log(`How a pro would take this:\n${notes}`)
-  } catch (error) {
-    failed(`${name} failed (${error instanceof Error ? error.message : 'unknown'}).`, `${name} could not finish. Check the draft before retrying.`)
+    const commentary = shorten(notes, 1600)
+    if (commentary) $.ui.log(`How a pro would take this:\n${commentary}`)
+  } catch {
+    if (started === turn) failed(`${name} could not finish. Check the connection, permissions and draft before retrying.`)
   } finally {
-    working = undefined
-    $.ui.invalidate('ui.render')
+    if (owner === session) {
+      working = undefined
+      $.ui.invalidate('ui.render')
+    }
   }
 }
 
@@ -194,17 +257,25 @@ async function recent($: EngineInterface) {
 }
 
 async function undo($: EngineInterface, job: Job) {
+  const started = turn
   const last = replaced[replaced.length - 1]
   if (working !== undefined || last?.job !== job) return
   const current = (await $.prompt.read()).text
   if (working !== undefined || replaced[replaced.length - 1] !== last) return
-  if (current.replace(/\r\n/g, '\n') !== last.result.replace(/\r\n/g, '\n')) {
+  if (alike(current, last.draft)) {
+    // That text never landed, or is undone already.
+    replaced.pop()
+    $.ui.invalidate('ui.render')
+    return undo($, job)
+  }
+  if (!alike(current, last.result)) {
     $.ui.toast('You edited the rewrite. Undo left your newer text alone.')
     return
   }
-  const filled = await $.prompt.fill({ text: last.draft, mode: 'replace' })
+  const filled = (await replaceCurrent($, started, current, last.draft)) === 'done'
+  if (started !== turn) return
   // A second quick press read the same draft: only the one that is still on top is taken off.
-  if (filled.isFilled) {
+  if (filled) {
     if (replaced[replaced.length - 1] === last) replaced.pop()
   }
   else $.ui.toast('The prompt box did not take your draft back. Try again.')
@@ -213,16 +284,19 @@ async function undo($: EngineInterface, job: Job) {
 
 // The app opens a side chat for a prompt that starts with /btw. The draft is kept behind it, and a second press takes it off again.
 async function side($: EngineInterface) {
-  if (working !== undefined) return
+  if (working !== undefined || writing) return
+  const started = turn
   const draft = (await $.prompt.read()).text
+  if (started !== turn || working !== undefined) return
   const isAside = /^\s*\/btw(\s|$)/i.test(draft)
-  if (!isAside && /^\s*[/!]\S/.test(draft)) {
+  if (!isAside && isCommand(draft)) {
     $.ui.toast('That is a command, so Side chat left it as it is.')
     return
   }
   const text = isAside ? draft.replace(/^\s*\/btw\s?/i, '') : `/btw ${draft}`
-  const filled = await $.prompt.fill({ text, mode: 'replace' })
-  if (!filled.isFilled) $.ui.toast('The prompt box did not take it. Ctrl+; opens a side chat too.')
+  const filled = (await replaceCurrent($, started, draft, text)) === 'done'
+  if (started !== turn) return
+  if (!filled) $.ui.toast('The prompt box did not take it. Ctrl+; opens a side chat too.')
   else if (!isAside) $.ui.toast(draft.trim() === '' ? 'Type your question, then press Enter: it opens in a side chat.' : 'Press Enter: your text opens in a side chat.')
 }
 
@@ -232,10 +306,10 @@ async function update($: EngineInterface, surface: RenderSurface) {
   updating = true
   $.ui.invalidate('ui.render')
   try {
-    await apply($, version)
+    const installedVersion = await apply($, version)
     isInstalled = !(await load($, surface, working !== undefined || replaced.length > 0))
-    $.ui.toast(isInstalled ? `Prompt Bar ${version} is installed. A new chat uses it.` : `Prompt Bar ${version} is installed.`, { timeoutMs: 8000 })
-    if (!isInstalled) latest = undefined
+    $.ui.toast(isInstalled ? `Prompt Bar ${installedVersion} is installed. A new chat uses it.` : `Prompt Bar ${installedVersion} is installed.`, { timeoutMs: 8000 })
+    latest = isInstalled ? installedVersion : undefined
   } catch (error) {
     $.ui.toast(`Update failed: ${error instanceof Error ? error.message : 'unknown'}.`, { timeoutMs: 8000 })
   } finally {
@@ -247,34 +321,83 @@ async function update($: EngineInterface, surface: RenderSurface) {
 type Defaults = { fix: { model: string; effort: string }; master: { model: string; effort: string } }
 
 // What the floating bar's chooser has set, over the plugin's options: it is remembered from chat to chat.
+async function choice($: EngineInterface, defaults: Defaults, job: Job) {
+  const [saved, level] = await Promise.all([$.store.get(`${job}.model`), $.store.get(`${job}.effort`)])
+  // Only a missing key means first use. Never turn a stale ID into a paid default.
+  const value = saved === undefined ? defaults[job].model : saved
+  const requested = level === undefined ? defaults[job].effort : level
+  const model = typeof value === 'string' && offers(value) ? value : ''
+  const effort = typeof requested === 'string' && EFFORTS.some(one => one.id === requested) ? requested : ''
+  return { model, effort: fit(effort, model) }
+}
+
 async function choices($: EngineInterface, defaults: Defaults): Promise<Defaults> {
-  const kept = async (key: string, or: string, isOffered: (value: string) => boolean) => {
-    const value = await $.store.get(key)
-
-    return typeof value === 'string' && isOffered(value) ? value : or
-  }
-  const of = async (job: Job) => {
-    const [model, effort] = await Promise.all([
-      kept(`${job}.model`, defaults[job].model, offers),
-      kept(`${job}.effort`, defaults[job].effort, value => EFFORTS.some(one => one.id === value)),
-    ])
-
-    // A level the model does not take is never asked of it: the nearest it does take is.
-    return { model, effort: fit(effort, model) }
-  }
-
-  const [fix, master] = await Promise.all([of('fix'), of('master')])
+  const [fix, master] = await Promise.all([choice($, defaults, 'fix'), choice($, defaults, 'master')])
   return { fix, master }
 }
 
 // Gauges can be unavailable while the session reconnects. Keep both bars usable.
+function percent(value: unknown) {
+  return typeof value === 'number' && value >= 0 ? Math.min(100, value) : undefined
+}
+
+// The free usage figure divides by the full model window. Desktop's gauge
+// uses the compaction window. Ask for just that limit off the render path.
+// "summary" is local. Never request the token-counting "full" breakdown.
+function measureWindow($: EngineInterface, model: number, now: number) {
+  const sample = windowSample
+  const elapsed = sample ? now - sample.measuredAt : 0
+  if (sample?.model === model && elapsed >= 0 &&
+      (elapsed < 60_000 || (!windowChanged && sample.effective !== undefined))) return
+  contextCheck?.cancel()
+  const next = windowSample = { model, measuredAt: now, effective: sample?.model === model ? sample.effective : undefined }
+  windowChanged = false
+  contextCheck = $.clock.after(100, async () => {
+    if (windowSample !== next) return
+    const result = await $.session.usage({ breakdown: 'summary', columns: 40 }).catch(() => undefined)
+    if (windowSample !== next) return
+    const context = result?.context
+    const limit = context?.breakdown?.rawMaxTokens
+    const cap = context?.window === model && typeof limit === 'number' &&
+      Number.isSafeInteger(limit) && limit > 0 && limit <= model ? limit : undefined
+    if (next.effective !== cap) {
+      next.effective = cap
+      $.ui.invalidate('ui.render')
+    }
+  })
+}
+
 async function readings($: EngineInterface) {
-  const usage = await $.session.usage().catch(() => undefined)
-  return {
-    context: { percent: usage?.context?.percent ?? undefined },
-    rateLimits: usage?.rateLimits ?? [],
-    promptCache: usage?.promptCache,
+  const owner = session
+  const [usage, now] = await Promise.all([$.session.usage().catch(() => undefined), $.clock.now()])
+  const cache = usage?.promptCache
+  const tokens = usage?.context?.tokens
+  const model = usage?.context?.window
+  let shownPercent = percent(usage?.context?.percent)
+  if (owner === session && typeof model === 'number' && Number.isSafeInteger(model) && model > 0 &&
+      typeof tokens === 'number' && Number.isSafeInteger(tokens) && tokens >= 0) {
+    measureWindow($, model, now)
+    const denominator = windowSample?.effective ?? model
+    shownPercent = Math.min(100, Math.round(100 * tokens / denominator))
   }
+  return {
+    now,
+    context: { percent: shownPercent },
+    rateLimits: Array.isArray(usage?.rateLimits) ? usage.rateLimits.filter(limit =>
+      limit && ((limit.resetsAt ?? undefined) === undefined || (typeof limit.resetsAt === 'string' && Date.parse(limit.resetsAt) > now))) : [],
+    promptCache: cache && (cache.isWarm === false || Number.isFinite(cache.expiresAt)) ? cache : undefined,
+  }
+}
+
+function cacheInfo(cache: Awaited<ReturnType<typeof readings>>['promptCache'], now: number) {
+  const minutes = cache?.ttl === '5m' ? 5 : cache?.ttl === '1h' ? 60 : 0
+  const left = cache?.isWarm === false ? 0 : (cache?.expiresAt ?? NaN) - now
+  const known = Number.isFinite(left) && (left <= 0 || (minutes > 0 && left <= minutes * 60_000))
+  return { known, minutes, left: known ? Math.max(0, left) : 0 }
+}
+
+async function folded($: EngineInterface) {
+  return (await $.store.get('shut').catch(() => false)) === true
 }
 
 // The bar with no frame: what it shows and how wide it is. It stands on the message box's top edge, as wide as
@@ -282,15 +405,16 @@ async function readings($: EngineInterface) {
 async function floating($: EngineInterface, room: { maxColumns: number; floatColumns: number }, defaults: Defaults, tone: Tone) {
   if (bandColumns === undefined) return undefined
   // Read independent values together so a busy desktop need not wait eight times.
-  const [shut, look, prefs, { context, rateLimits, promptCache }, now] = await Promise.all([
-    $.store.get('shut'), $.store.get('look'), choices($, defaults), readings($), $.clock.now(),
+  const [shut, look, prefs, { context, rateLimits, promptCache, now }] = await Promise.all([
+    folded($), $.store.get('look').catch(() => undefined), choices($, defaults).catch(() => defaults), readings($),
   ])
   const isShut = shut === true
-  if (isShut) isChoosing = false
+  const wide = bandColumns * WIDER + PAD + BLEED
+  if (isShut || wide < PANEL_WIDTH) isChoosing = false
   // The chooser's own dark or light goes before the option.
   if (look === 'dark' || look === 'light') tone = look
   const chooser: Chooser = { isOpen: isChoosing, ...prefs }
-  const used = (kind: string) => rateLimits.find(limit => limit.kind === kind)?.percentUsed
+  const used = (kind: string) => percent(rateLimits.find(limit => limit.kind === kind)?.percentUsed)
   const gauge = (name: string, percent: number | undefined, at: Marks) => ({
     name,
     shown: shown(percent),
@@ -298,17 +422,16 @@ async function floating($: EngineInterface, room: { maxColumns: number; floatCol
     at,
     color: percent === undefined ? null : level(percent, at),
   })
-  const left = promptCache?.expiresAt === undefined ? 0 : promptCache.expiresAt - now
+  const { known, left, minutes } = cacheInfo(promptCache, now)
   const said = (job: Job) => ({ long: (working === job ? BUSY : NAME)[job], short: (working === job ? SHORT_BUSY : SHORT)[job] })
   const hasSide = !isShut && room.maxColumns >= SIDE.columns + 1
   const beside = hasSide ? SIDE.gap + SIDE.columns : 0
-  const wide = bandColumns * WIDER + PAD + BLEED
   const last = replaced[replaced.length - 1]?.job
   const props: FloatProps = {
     columns: isShut ? BLEED + (latest === undefined ? 2.5 : 28) : wide,
     isShut,
     gauges: [gauge('context', context.percent, CONTEXT), gauge('5h', used('five_hour'), LIMIT), gauge('7d', used('seven_day'), LIMIT)],
-    cache: { label: left > 0 ? `cache ${Math.ceil(left / 60_000)}m` : 'cache cold', part: share(left / 60_000, promptCache?.ttl === '5m' ? 5 : 60) },
+    cache: { label: !known ? 'cache –' : left > 0 ? `cache ${Math.ceil(left / 60_000)}m` : 'cache cold', part: minutes ? share(left / 60_000, minutes) : 0 },
     fix: said('fix'),
     master: said('master'),
     lit: working === undefined && last !== undefined ? last : null,
@@ -324,8 +447,28 @@ async function floating($: EngineInterface, room: { maxColumns: number; floatCol
   return { props, wide, beside, hasSide, rows: ROWS + (chooser.isOpen ? LIFT : 0) }
 }
 
+function resetSession() {
+  session++
+  turn++
+  drawing++
+  working = undefined
+  declined = undefined
+  writing = false
+  replaced = []
+  isChoosing = false
+  windowSample = undefined
+  windowChanged = false
+  recovery?.cancel()
+  updateCheck?.cancel()
+  contextCheck?.cancel()
+  ticking?.cancel()
+  recovery = updateCheck = contextCheck = ticking = undefined
+  stand.faults = 0
+  rose()
+}
+
 export const register: Register = (on, options) => {
-  const setting = (value: unknown, or: string) => (typeof value === 'string' && value !== '' ? value : or)
+  const setting = (value: unknown, or: string) => value === undefined ? or : typeof value === 'string' ? value : ''
   const model = setting(options.model, 'claude-fable-5-2')
   const fixModel = setting(options.fixModel, 'claude-opus-5-6')
   const effort = setting(options.effort, 'medium') as ModelEffort
@@ -335,13 +478,18 @@ export const register: Register = (on, options) => {
   const tone: Tone = options.look === 'light' ? 'light' : 'dark'
   const defaults: Defaults = { fix: { model: fixModel, effort: 'low' }, master: { model, effort } }
   on('session.start', ($, e, next) => {
+    resetSession()
+    // A reconnect can keep the composer mounted without another width event.
+    if (bandColumns !== undefined) $.ui.invalidate('ui.render')
+    const owner = session
     // Only the minutes move by themselves; this redraws the bar and asks no model.
-    ticking?.cancel()
     ticking = $.clock.every(TICK_MS, () => $.ui.invalidate('ui.render'))
     if (options.updates !== false) {
-      $.clock.after(CHECK_AFTER_MS, async () => {
+      updateCheck = $.clock.after(CHECK_AFTER_MS, async () => {
         // Offline or refused: no notice is the right answer, and the next session asks again.
-        latest = await check($).catch(() => undefined)
+        const found = await check($).catch(() => undefined)
+        if (owner !== session) return
+        latest = found
         $.ui.invalidate('ui.render')
       })
     }
@@ -349,13 +497,27 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
+  on('session.end', ($, e, next) => {
+    resetSession()
+    // After these the same window goes on, and no session.start may follow: the bar and its minutes go on too.
+    if (e.reason === 'clear' || e.reason === 'resume') {
+      ticking = $.clock.every(TICK_MS, () => $.ui.invalidate('ui.render'))
+      $.ui.invalidate('ui.render')
+    } else bandColumns = undefined
+    return next(e)
+  })
+
   // The app threw one of the bar's own drawings out: the framed bar stands in (stand.ts says why).
   on('ui.fault', ($, e, next) => {
     const again = isFloating && e.surface === 'desktop' ? fell(e.module) : undefined
     if (again !== undefined) {
+      drawing++
       isChoosing = false
       if (again) {
-        $.clock.after(RETRY_MS, () => {
+        const owner = session
+        recovery = $.clock.after(RETRY_MS, () => {
+          if (owner !== session) return
+          drawing++
           rose()
           $.ui.invalidate('ui.render')
         })
@@ -367,6 +529,8 @@ export const register: Register = (on, options) => {
   })
 
   on('session.measure', ($, e, next) => {
+    if (e.changed?.includes('context')) windowChanged = true
+    if (e.changed?.length === 1 && e.changed[0] === 'cost') return next(e)
     $.ui.invalidate('ui.render')
 
     return next(e)
@@ -378,6 +542,7 @@ export const register: Register = (on, options) => {
     if (from === undefined || from === 'composer' || from === 'bridge') {
       turn++
       replaced = []
+      writing = false
       declined = undefined
     }
     $.ui.invalidate('ui.render')
@@ -388,8 +553,9 @@ export const register: Register = (on, options) => {
   // Hung from the top edge of the bar, so it stays level with it when the prompt box grows.
   on('ui.render', { component: 'BesidePrompt' }, async ($, e, next) => {
     if (e.surface === 'desktop' && isFloating && !stand.isDown) {
+      const original = drawing
       const bar = await floating($, e.props, defaults, tone)
-      if (bar === undefined) return next(e)
+      if (bar === undefined || original !== drawing || stand.isDown) return next(e)
       const { Box, Client } = $.ui.resolve(e)
       const { props, wide, beside, hasSide, rows } = bar
 
@@ -408,7 +574,7 @@ export const register: Register = (on, options) => {
       )
     }
     if (e.surface !== 'desktop' || stand.isDown || e.props.maxColumns < SIDE.columns + 1) return next(e)
-    if ((await $.store.get('shut')) === true) return next(e) // Side chat folds away with the bar
+    if (await folded($)) return next(e) // Side chat folds away with the bar
     const { Box, Client } = $.ui.resolve(e)
 
     return (
@@ -423,32 +589,32 @@ export const register: Register = (on, options) => {
   on('ui.message', async ($, e, next) => {
     if (e.element === 'bar') {
       // The floating bar presses its own buttons and says here which one.
-      const press = (e.data as { press?: string } | null)?.press
-      if (press === 'fold') {
-        await $.store.set('shut', (await $.store.get('shut')) !== true)
-        $.ui.invalidate('ui.render')
-      } else if (press === 'chooser' || press === 'chooser-shut') {
+      const press = (e.data as { press?: unknown } | null)?.press
+      if (typeof press !== 'string') return {}
+      if (press === 'chooser' || press === 'chooser-shut') {
         isChoosing = press === 'chooser'
         $.ui.invalidate('ui.render')
-      } else if (press?.startsWith('pick:')) {
-        // A chip of the chooser: "pick:fix:model:opus", or one of a family's card: "pick:fix:model:claude-opus-5-5".
-        // Only what the chooser offers is kept.
-        const [, job, kind, id] = press.split(':')
-        if (job === 'look' && kind === 'tone' && (id === 'dark' || id === 'light')) {
-          await $.store.set('look', id)
-          $.ui.invalidate('ui.render')
-        } else if ((job === 'fix' || job === 'master') && id !== undefined) {
-          const now = (await choices($, defaults))[job]
-          if (kind === 'model' && offers(id)) {
-            await $.store.set(`${job}.model`, id)
-            // The level goes with the model: one the new model does not take gives way to the nearest it does.
-            await $.store.set(`${job}.effort`, fit(now.effort, id))
-            $.ui.invalidate('ui.render')
-          } else if (kind === 'effort' && efforts(now.model).some(one => one === id)) {
-            await $.store.set(`${job}.effort`, id)
-            $.ui.invalidate('ui.render')
-          }
+      } else if (press === 'fold' || press.startsWith('pick:')) {
+        try {
+          const [, job, kind, id, extra] = press.split(':')
+          if (extra !== undefined) return {}
+          if (press === 'fold') {
+            await $.store.set('shut', (await $.store.get('shut')) !== true)
+          } else if (job === 'look' && kind === 'tone' && (id === 'dark' || id === 'light')) {
+            await $.store.set('look', id)
+          } else if ((job === 'fix' || job === 'master') && id !== undefined) {
+            const now = await choice($, defaults, job)
+            if (kind === 'model' && offers(id)) {
+              await $.store.set(`${job}.model`, id)
+              await $.store.set(`${job}.effort`, fit(now.effort, id))
+            } else if (kind === 'effort' && efforts(now.model).some(one => one === id)) {
+              await $.store.set(`${job}.effort`, id)
+            } else return {}
+          } else return {}
+        } catch {
+          $.ui.toast('Could not save all Prompt Bar settings. Check the selection before rewriting.')
         }
+        $.ui.invalidate('ui.render')
       } else if (press === 'fix' || press === 'master') {
         await rewrite($, 'desktop', press, defaults, isFloating)
       }
@@ -459,6 +625,7 @@ export const register: Register = (on, options) => {
       return {}
     }
     if (e.element !== 'side') return next(e)
+    if (e.data !== 'press') return {}
     await side($)
 
     return {}
@@ -475,20 +642,19 @@ export const register: Register = (on, options) => {
       return next(e)
     }
     // A survey owns the framed row, but the separate floating bar still needs its width.
-    if (e.props.hasSurvey) return next(e)
-    const isShut = (await $.store.get('shut')) === true
-    const { context, rateLimits, promptCache } = await readings($)
-    const now = await $.clock.now()
-    const used = (kind: string) => rateLimits.find(limit => limit.kind === kind)?.percentUsed
+    if (e.props.hasSurvey && !(e.surface === 'desktop' && isFloating && stand.isDown)) return next(e)
+    const original = drawing
+    const [isShut, { context, rateLimits, promptCache, now }] = await Promise.all([folded($), readings($)])
+    if (original !== drawing && e.surface === 'desktop' && isFloating) return next(e)
+    const used = (kind: string) => percent(rateLimits.find(limit => limit.kind === kind)?.percentUsed)
     const rings = [
       { name: 'context', percent: context.percent, at: CONTEXT },
       { name: '5h', percent: used('five_hour'), at: LIMIT },
       { name: '7d', percent: used('seven_day'), at: LIMIT },
     ]
-    const left = promptCache?.expiresAt === undefined ? 0 : promptCache.expiresAt - now
+    const { known, left, minutes } = cacheInfo(promptCache, now)
     const isWarm = left > 0
-    const minutes = promptCache?.ttl === '5m' ? 5 : 60
-    const part = share(left / 60_000, minutes)
+    const part = minutes ? share(left / 60_000, minutes) : 0
     const isTerminal = e.surface === 'terminal'
     const isDesktop = e.surface === 'desktop'
     const { labels } = FIT[e.surface]
@@ -617,7 +783,7 @@ export const register: Register = (on, options) => {
           <Box flexDirection="column" flexShrink={0} alignItems="center" gap={isTerminal ? 0 : 'xs'}>
             {!isBare && heatLine()}
             <Text tabular wrap={cut}>
-              {isWarm ? `warm ${Math.ceil(left / 60_000)}m` : 'cold'}{word('cache')}
+              {!known ? '–' : isWarm ? `warm ${Math.ceil(left / 60_000)}m` : 'cold'}{word('cache')}
             </Text>
           </Box>
         </Box>
