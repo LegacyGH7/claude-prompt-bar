@@ -273,7 +273,7 @@ for (const surface of SURFACES) {
       await ui.press({ key: 'fix' })
       expect(w.draft).toBe('set it too 45 pls')
       expect(w.toasts[0]).toContain('45')
-      expect(w.logs[0]).toContain('Set it to 54')
+      expect(w.logs.join('\n')).toContain('Set it to 54')
       w.answer = () => ({ isAnswered: true, text: `Sure, 45 it is. ${'Here is how. '.repeat(20)}`, usage: {} })
       await ui.press({ key: 'fix' })
       expect(w.draft).toBe('set it too 45 pls')

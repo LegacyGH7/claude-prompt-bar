@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { register } from '../hooks/register'
+import { register, rewrite } from '../hooks/register'
 import { MODELS, efforts } from '../hooks/float'
 import { SYSTEM } from '../hooks/master'
 
@@ -453,4 +453,23 @@ test('Master prompt never puts a question to the person in the box', async () =>
   await press('master')
   expect(w.fills).toBe(0)
   expect(w.logs.at(-1)).toContain('which login you mean')
+})
+
+test('the terminal gets each line of a note or a shown rewrite as an entry of its own, the desktop app one entry', async () => {
+  const picks = { model: 'claude-opus-5-6', effort: 'medium' } as const
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const { w, engine } = desktop()
+    const press = () => rewrite(engine, surface, 'master', { fix: picks, master: picks } as any, false)
+    w.answer = async () => ({ ...good, text: '<notes>1. First.\n\n2. Second.</notes><prompt>Improve this page.</prompt>' })
+    await press()
+    expect(w.logs).toEqual(surface === 'terminal' ? ['How a pro would take this:', '1. First.', '2. Second.'] : ['How a pro would take this:\n1. First.\n\n2. Second.'])
+    w.logs.length = 0
+    w.draft = 'improve page'
+    w.answer = async () => ({ ...good, text: '<prompt>Improve this page.\nKeep the logo.</prompt>' })
+    engine.prompt.fill = async () => ({ isFilled: false, refusal: 'dialog' })
+    await press()
+    expect(w.draft).toBe('improve page')
+    expect(w.logs.length).toBe(surface === 'terminal' ? 3 : 1)
+    expect(w.logs.at(-1)).toContain('Keep the logo.')
+  }
 })

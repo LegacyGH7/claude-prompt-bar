@@ -99,10 +99,16 @@ async function replaceCurrent($: EngineInterface, started: number, expected: str
   }
 }
 
+// The terminal draws a line break inside one entry as "�", so there each line is an entry of its own.
+function say($: EngineInterface, surface: RenderSurface, text: string) {
+  const lines = surface === 'terminal' ? text.split(/\r?\n/).filter(line => line.trim() !== '') : [text]
+  for (const line of lines) $.ui.log(line)
+}
+
 // A rewrite that cannot go in the box is paid for: it is shown in the chat, never thrown away. The clipboard is the person's own.
-function show($: EngineInterface, name: string, why: string, text: string) {
+function show($: EngineInterface, surface: RenderSurface, name: string, why: string, text: string) {
   $.ui.toast(`${why} The new text is in the chat.`, { timeoutMs: 10_000 })
-  $.ui.log(`${name}: ${why} The new text:\n${text}`)
+  say($, surface, `${name}: ${why} The new text:\n${text}`)
 }
 
 // The model's own words for the person to read in their chat: no control characters, and not without end.
@@ -188,7 +194,7 @@ export async function rewrite($: EngineInterface, surface: RenderSurface, job: J
     if ((reply.usage?.output_tokens ?? 0) >= cap || (job === 'master' && isCut(reply.text))) {
       const got = shorten(reply.text, 8000)
       if (got === '') failed(`${name} came back empty. Your draft is unchanged. Press it again.`)
-      else show($, name, 'It came back incomplete, so your draft was left as it is.', got)
+      else show($, surface, name, 'It came back incomplete, so your draft was left as it is.', got)
       return
     }
     const { notes, prompt, kept } = job === 'master' ? parts(reply.text) : { notes: undefined, prompt: reply.text, kept: undefined }
@@ -204,13 +210,13 @@ export async function rewrite($: EngineInterface, surface: RenderSurface, job: J
     if (text === '') {
       const got = shorten(prompt, 8000)
       if (got === '') failed(`${name} came back empty. Your draft is unchanged. Press it again.`)
-      else show($, name, 'It came back in a form that cannot go in the box, so your draft was left as it is.', got)
+      else show($, surface, name, 'It came back in a form that cannot go in the box, so your draft was left as it is.', got)
       return
     }
     if (job === 'fix') {
       const gone = lost(draft, text)
       if (gone !== undefined || grew(draft, text)) {
-        show($, name, `${gone === undefined ? 'It changed what you asked for' : `It changed "${gone}"`}, so your draft was left as it is.`, text)
+        show($, surface, name, `${gone === undefined ? 'It changed what you asked for' : `It changed "${gone}"`}, so your draft was left as it is.`, text)
         return
       }
       if (text === draft.trim()) {
@@ -230,7 +236,7 @@ export async function rewrite($: EngineInterface, surface: RenderSurface, job: J
     // The text may still land: then Undo has to know the draft.
     if (put === 'unsure') replaced.push({ job, draft, result: text })
     if (put !== 'done') {
-      show($, name, put === 'changed' ? 'You changed the draft meanwhile, so it was left alone.' : 'The prompt box did not take it.', text)
+      show($, surface, name, put === 'changed' ? 'You changed the draft meanwhile, so it was left alone.' : 'The prompt box did not take it.', text)
       return
     }
     replaced.push({ job, draft, result: text })
@@ -238,7 +244,7 @@ export async function rewrite($: EngineInterface, surface: RenderSurface, job: J
     $.ui.toast(job === 'fix' ? 'Text fixed. Read it, then send.' : `Master prompt is in the box${absent === undefined ? '' : `, but without "${absent.slice(0, 60)}"`}. Read it, then send.`, absent === undefined ? undefined : { timeoutMs: 10_000 })
     // A line in the chat for the person to read; it is not sent to the model.
     const commentary = shorten(notes, 1600)
-    if (commentary) $.ui.log(`How a pro would take this:\n${commentary}`)
+    if (commentary) say($, surface, `How a pro would take this:\n${commentary}`)
   } catch {
     if (started === turn) failed(`${name} could not finish. Check the connection, permissions and draft before retrying.`)
   } finally {
