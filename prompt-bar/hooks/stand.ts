@@ -13,7 +13,8 @@ export const stand = { isDown: false, faults: 0 }
 
 /** A fault the app reported for one of the bar's own drawings: whether the floating bar gets another go later. */
 export function fell(module: string): boolean | undefined {
-  if (!module.endsWith('bar.tsx') && !module.endsWith('side.tsx')) return undefined
+  // One frame can report both children. Only the first report starts a recovery.
+  if (stand.isDown || !/(^|[\\/])(bar|side)\.tsx$/.test(module)) return undefined
   stand.isDown = true
   stand.faults += 1
 

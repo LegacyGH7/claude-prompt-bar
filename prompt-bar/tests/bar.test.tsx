@@ -6,6 +6,7 @@ import { BLEED, CARD, card, chips, efforts, fit, hit, layout, LIFT, MODELS, offe
 import { cell, CONTEXT, GREEN, left, LIMIT, line, RED, ring, share, stretches, YELLOW } from '../hooks/gauge'
 import { ask, clean, isCut, parts, same } from '../hooks/master'
 import { fell, rose, stand } from '../hooks/stand'
+import { register, rewrite } from '../hooks/register'
 
 const BAND = {
   plugin: 'prompt-bar',
@@ -308,7 +309,21 @@ for (const surface of SURFACES) {
       await ui.press({ key: 'master' })
       expect(w.draft).toBe('make a landing page')
       expect(w.toasts[0]).toContain('overloaded 529')
+      expect(w.logs[0]).toContain('529')
       expect((await ui.find({ key: 'master' }))?.text).toContain('Master prompt')
+      w.answer = () => ({ isAnswered: true, text: '<prompt>Build a page.</prompt>', usage: {} })
+      await ui.press({ key: 'master' })
+      expect(w.draft).toBe('Build a page.')
+      await ui.unmount()
+    })
+
+    test('a partial Master reply never replaces the draft', async ($, on) => {
+      mock.clock(on)
+      const w = world(on, { answer: () => ({ isAnswered: true, text: '<kept>Partial', usage: {} }) })
+      const ui = await $.ui.mount({ ...BAND, surface })
+      await ui.press({ key: 'master' })
+      expect(w.draft).toBe('make a landing page')
+      expect(w.logs[0]).toContain('cut off')
       await ui.unmount()
     })
   })
@@ -663,8 +678,243 @@ test('with the frame off the desktop bar draws no row and floats as wide as the 
   await ui.unmount()
 })
 
-// The app's own fault report cannot be raised from a test, and a test's copy of stand.ts is not the mod's: the two
-// render hooks that read it are checked by hand in the app.
+test('Undo cannot replace a later edit, and still works when that edit is reverted', async ($, on) => {
+  mock.clock(on)
+  const w = world(on)
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'master' })
+  const rewritten = w.draft
+  w.draft = 'I wrote something new.'
+  await ui.press({ key: 'undo-master' })
+  expect(w.draft).toBe('I wrote something new.')
+  w.draft = rewritten
+  await ui.press({ key: 'undo-master' })
+  expect(w.draft).toBe('make a landing page')
+  await ui.unmount()
+})
+
+test('a model with no reasoning levels gets no effort argument from either button',
+  { options: { model: 'claude-haiku-4-5', fixModel: 'claude-haiku-4-5', effort: 'high' } }, async ($, on) => {
+    mock.clock(on)
+    const w = world(on)
+    const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+    await ui.press({ key: 'master' })
+    await ui.press({ key: 'fix' })
+    expect(w.calls.length).toBe(2)
+    for (const call of w.calls) expect((call as any).effort).toBeUndefined()
+    await ui.unmount()
+  })
+
+test('dragging from Fix to Master or releasing without a press cannot spend a request', FLOAT, async ($, on) => {
+  mock.clock(on)
+  const w = world(on)
+  const { ui, band, pieces } = await floated($)
+  const master = middle(pieces, 'master')
+  const fix = middle(pieces, 'fix')
+  await ui.pointer({ type: 'down', ...fix, button: 'left', in: 'bar' })
+  await ui.pointer({ type: 'up', ...master, button: 'left', in: 'bar' })
+  await ui.pointer({ type: 'up', ...fix, button: 'left', in: 'bar' })
+  await ui.pointer({ type: 'down', ...master, button: 'left', in: 'bar' })
+  await ui.pointer({ type: 'leave', ...master, in: 'bar' })
+  await ui.pointer({ type: 'up', ...master, button: 'left', in: 'bar' })
+  await ui.advance(50)
+  expect(w.calls.length).toBe(0)
+  expect(w.draft).toBe('make a landing page')
+  await ui.unmount()
+  await band?.unmount()
+})
+
+test('Side chat ignores a mouse release that began outside the button', async ($, on) => {
+  mock.clock(on)
+  const w = world(on)
+  const ui = await $.ui.mount({ ...BESIDE, surface: 'desktop' })
+  await ui.pointer({ type: 'up', x: 2, y: 1, button: 'left' })
+  await ui.advance(50)
+  expect(w.draft).toBe('make a landing page')
+  await ui.unmount()
+})
+
+test('a pending Master rewrite cannot replace an identical draft in a subsequent turn', async () => {
+  const h = desktopHarness()
+  let draft = 'same draft'
+  let calls = 0
+  let release!: () => void
+  let started!: () => void
+  const waiting = new Promise<void>(r => { release = r })
+  const entered = new Promise<void>(r => { started = r })
+  Object.assign(h.engine.ui, { log() {}, toast() {} })
+  Object.assign(h.engine.session, { messages: async () => [] })
+  Object.assign(h.engine, {
+    prompt: { read: async () => ({ text: draft }), fill: async ({ text }: { text: string }) => {
+      draft = text
+      return { isFilled: true }
+    } },
+    model: { complete: async () => {
+      calls++
+      started()
+      await waiting
+      return { isAnswered: true, text: '<prompt>Old answer</prompt>' }
+    } },
+  })
+  const click = (press: string) => h.fire('ui.message', { element: 'bar', data: { press } })
+  const task = click('master')
+  await entered
+  try {
+    await h.fire('ui.fault', { module: 'hooks/bar.tsx' })
+    await click('fix')
+    await click('master')
+    await h.fire('prompt.submit', { origin: { kind: 'composer' } })
+  } finally {
+    release()
+    await task
+    rose()
+    stand.faults = 0
+  }
+  expect(calls).toBe(1)
+  expect(draft).toBe('same draft')
+})
+
+test('a blank usage feed will not block a later successful measurement', FLOAT, async ($, on) => {
+  mock.clock(on)
+  const w = world(on, { usage: {} })
+  const { ui, bar, band } = await floated($)
+  expect(bar.props.props.gauges[0].shown).toBe('–')
+  w.usage = { context: { percent: 23 }, rateLimits: [] }
+  await ui.unmount()
+  await band?.unmount()
+  const next = await floated($)
+  expect(next.bar.props.props.gauges[0].shown).toBe('23%')
+  await next.ui.unmount()
+  await next.band?.unmount()
+})
+
+test('a feedback survey at first render does not hide the floating bar', FLOAT, async ($, on) => {
+  mock.clock(on)
+  world(on)
+  const band = await $.ui.mount({ ...BAND, props: { ...BAND.props, hasSurvey: true }, surface: 'desktop' })
+  const ui = await $.ui.mount({ ...BESIDE, surface: 'desktop' })
+  expect(await ui.find({ key: 'bar' })).not.toBeUndefined()
+  await ui.unmount()
+  await band.unmount()
+})
+
+test('floating controls survive 60 busy desktop redraws and a long draft with attachments', FLOAT, async ($, on) => {
+  const clock = mock.clock(on)
+  const draft = 'Keep the attached reference. '.repeat(400) + '[Image #1] [Pasted text #2]'
+  const w = world(on, { draft, answer: () => ({ isAnswered: true, text: '<prompt>Use both references.</prompt>', usage: {} }) })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const band = await $.ui.mount({ ...BAND, props: { ...BAND.props, isWorking: true }, surface: 'desktop' })
+  const ui = await $.ui.mount({ ...BESIDE, props: { ...BESIDE.props, isWorking: true }, surface: 'desktop' })
+  for (let i = 1; i <= 60; i++) {
+    w.usage = { context: { percent: i }, rateLimits: [{ kind: 'five_hour', percentUsed: i + 5 }] }
+    await clock.advance(15_000)
+    const bar = await ui.find({ key: 'bar' }) as any
+    expect(bar.props.props.gauges[0].shown).toBe(i + '%')
+    expect(layout(bar.props.props).some(p => 'id' in p && p.id === 'master')).toBe(true)
+  }
+  expect(w.calls.length).toBe(0)
+  for (const key of ['master', 'undo-master']) {
+    const bar = await ui.find({ key: 'bar' }) as any
+    const at = middle(layout(bar.props.props), key)
+    await ui.pointer({ type: 'down', ...at, button: 'left', in: 'bar' })
+    await ui.pointer({ type: 'up', ...at, button: 'left', in: 'bar' })
+    await ui.advance(50)
+    if (key === 'master') expect(w.draft).toContain('[Image #1] [Pasted text #2]')
+  }
+  expect(w.calls.length).toBe(1)
+  expect(w.draft).toBe(draft)
+  await ui.unmount()
+  await band.unmount()
+})
+
+test('the floating Master button can rewrite and undo after an overload', FLOAT, async ($, on) => {
+  mock.clock(on)
+  const w = world(on, { answer: () => ({ isAnswered: false, reason: 'api-error', status: 529, error: 'busy', usage: {} }) })
+  const { ui, band } = await floated($)
+  const click = async (key: string) => {
+    const at = middle(layout((await ui.find({ key: 'bar' }) as any).props.props), key)
+    await ui.pointer({ type: 'down', ...at, button: 'left', in: 'bar' })
+    await ui.pointer({ type: 'up', ...at, button: 'left', in: 'bar' })
+    await ui.advance(50)
+  }
+  await click('master')
+  expect(w.calls.length).toBe(1)
+  expect(w.logs[0]).toContain('529')
+  expect(w.draft).toBe('make a landing page')
+  w.answer = () => ({ isAnswered: true, text: '<prompt>Build my bakery website.</prompt>', usage: {} })
+  await click('master')
+  expect(w.draft).toBe('Build my bakery website.')
+  await click('undo-master')
+  expect(w.draft).toBe('make a landing page')
+  await ui.unmount()
+  await band?.unmount()
+})
+
+// Drive the actual registered handlers with simulated desktop events. The test host
+// does not expose its own frame timeout or a way to reproduce the host scheduler.
+function desktopHarness() {
+  const handlers: Record<string, (...args: any[]) => any> = {}
+  const timers: Array<{ delay: number; run: () => void }> = []
+  const on = (name: string, ...args: any[]) => { handlers[args[0]?.component ?? name] = args[args.length - 1] }
+  register(on as any, { frame: false, updates: false } as any)
+  let now = 0
+  const engine = {
+    ui: { invalidate() {}, resolve: () => ({ Box: 'Box', Client: 'Client', Svg: 'Svg', Text: 'Text', Button: 'Button' }) },
+    store: { get: async () => undefined },
+    session: { usage: async (): Promise<any> => ({ context: { percent: now % 101 }, rateLimits: [] }) },
+    clock: { now: async () => now, after: (delay: number, run: () => void) => timers.push({ delay, run }) },
+  }
+  const fire = (key: string, data: object = {}) => handlers[key]!(engine, { surface: 'desktop', ...data }, () => null)
+  const render = async (width: number) => {
+    const above = await fire('AbovePrompt', { props: { ...BAND.props, bodyColumns: width } })
+    const beside = await fire('BesidePrompt', { props: BESIDE.props })
+    return [Boolean(above), Boolean(beside)]
+  }
+  return { engine, timers, fire, render, tick(ms: number) { now += ms } }
+}
+
+test('90 simulated minutes of changing widths and usage, paired faults, recovery and fallback', async () => {
+  const h = desktopHarness()
+  try {
+    for (let i = 0; i < 1080; i++) {
+      h.tick(5000)
+      await h.fire('session.measure')
+      if (i % 270 === 10) {
+        await h.fire('ui.fault', { module: 'hooks/bar.tsx' })
+        await h.fire('ui.fault', { module: 'hooks/side.tsx' })
+        expect(h.timers.length).toBe(i < 810 ? 1 : 0)
+      }
+      if (i % 270 === 34 && i < 810) {
+        const timer = h.timers.shift()!
+        expect(timer.delay).toBe(120_000)
+        timer.run()
+      }
+      const down = i >= 820 || (i % 270 >= 10 && i % 270 < 34)
+      expect(await h.render(42 + i % 100)).toEqual([down, !down])
+    }
+  } finally {
+    rose()
+    stand.faults = 0
+  }
+})
+
+test('no missing bar when measurements fail or are not yet available', async () => {
+  const h = desktopHarness()
+  h.engine.session.usage = async () => { throw new Error('metrics unavailable') }
+  try {
+    expect(await h.render(90)).toEqual([false, true])
+    await h.fire('ui.fault', { module: 'hooks/bar.tsx' })
+    expect(await h.render(90)).toEqual([true, false])
+    h.engine.session.usage = async () => ({})
+    expect(await h.render(90)).toEqual([true, false])
+    h.timers.shift()!.run()
+    expect(await h.render(90)).toEqual([false, true])
+  } finally {
+    rose()
+    stand.faults = 0
+  }
+})
+
 test('a ring is worked out once for its number: the app redraws the bar whenever the chat moves', () => {
   const first = ringRows(41, CONTEXT)
   expect(ringRows(41, CONTEXT)).toBe(first)
@@ -689,12 +939,66 @@ test('only the bar\'s own drawings count as its fault, and after three the frame
   try {
     expect(fell('hooks/other.tsx')).toBeUndefined()
     expect(stand.isDown).toBe(false)
-    expect([fell('hooks/bar.tsx'), fell('hooks/side.tsx'), fell('hooks/bar.tsx'), fell('hooks/bar.tsx')]).toEqual([true, true, true, false])
+    for (const module of ['hooks/bar.tsx', 'hooks/side.tsx', 'hooks/bar.tsx']) {
+      expect(fell(module)).toBe(true)
+      rose()
+    }
+    expect(fell('hooks/bar.tsx')).toBe(false)
     expect(stand.isDown).toBe(true)
   } finally {
     rose()
     stand.faults = 0
   }
+})
+
+test('one bar timeout reported for both clients spends only one retry', () => {
+  try {
+    expect(fell('hooks/bar.tsx')).toBe(true)
+    expect(fell('hooks/side.tsx')).toBeUndefined()
+    expect(stand.faults).toBe(1)
+    expect(stand.isDown).toBe(true)
+  } finally {
+    rose()
+    stand.faults = 0
+  }
+})
+
+test('the shared desktop rewrite path respects both saved choices', async () => {
+  let draft = 'teh page'
+  const calls: unknown[] = []
+  const store: Record<string, string> = {
+    'master.model': 'claude-opus-5-6', 'master.effort': 'high',
+    'fix.model': 'claude-sonnet-5-6', 'fix.effort': 'medium',
+  }
+  const engine = {
+    store: { get: async (key: string) => store[key] },
+    prompt: { read: async () => ({ text: draft }), fill: async ({ text }: { text: string }) => {
+      draft = text
+      return { isFilled: true }
+    } },
+    model: { complete: async (request: unknown) => {
+      calls.push(request)
+      return { isAnswered: true, text: calls.length === 1 ? 'The page.' : '<prompt>Improve the page.</prompt>', usage: {} }
+    } },
+    ui: { invalidate() {}, toast() {}, log() {} },
+    session: { messages: async () => [] },
+  } as unknown as Parameters<typeof rewrite>[0]
+  const defaults = { fix: { model: 'haiku', effort: 'low' }, master: { model: 'haiku', effort: 'low' } }
+  await rewrite(engine, 'desktop', 'fix', defaults, true)
+  expect(calls[0]).toMatchObject({ model: 'claude-sonnet-5-6', effort: 'medium' })
+  expect(draft).toBe('The page.')
+  await rewrite(engine, 'desktop', 'master', defaults, true)
+  expect(calls[1]).toMatchObject({ model: 'claude-opus-5-6', effort: 'high' })
+  expect(draft).toBe('Improve the page.')
+})
+
+test('Master prompt ignores conversation entries without text', () => {
+  expect(ask('draft', [{ role: 'assistant' } as never])).toBe(ask('draft', []))
+})
+
+test('Master prompt recognises a truncated keep response without misreading an example', () => {
+  expect(isCut('<kept>Too little con')).toBe(true)
+  expect(isCut('<prompt>Show the literal tag <kept> in the UI.</prompt>')).toBe(false)
 })
 
 test('the floating bar presses its own buttons: Fix Text, its Undo, and the fold arrow', FLOAT, async ($, on) => {

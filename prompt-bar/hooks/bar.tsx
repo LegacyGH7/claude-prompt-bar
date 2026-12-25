@@ -11,6 +11,8 @@ export const STEPS = 4
 export const TICK_MS = 30
 // What the one ticker reads: it is started once and outlives every call of the function below.
 const live = { isOpen: false }
+// Pointer events can arrive before a redraw. Track the press immediately.
+let pressed: string | undefined
 
 // The desktop bar with no frame, floating above the message box. This spot takes boxes and letters only, so the
 // rings are drawn pixel by pixel in small boxes and the buttons are boxes that this module presses by itself.
@@ -31,6 +33,7 @@ const Bar: ClientModule<FloatProps, State> = (props, surface) => {
   const open = shown === STEPS ? card(props.chooser, now.card, panel) : undefined
 
   if (surface.state === undefined) {
+    pressed = undefined
     // One ticker for the instance's life. It does nothing but while the panel is on its way open or shut.
     surface.every(TICK_MS, () => {
       const state = surface.state ?? {}
@@ -56,6 +59,7 @@ const Bar: ClientModule<FloatProps, State> = (props, surface) => {
     x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + tall
   surface.onPointer(event => {
     if (event.type === 'leave') {
+      pressed = undefined
       if (now.over !== undefined || now.down !== undefined || now.card !== undefined) surface.setState({ ...now, over: undefined, down: undefined, card: undefined })
       return
     }
@@ -85,9 +89,16 @@ const Bar: ClientModule<FloatProps, State> = (props, surface) => {
       }
     }
     const isSame = hover?.job === now.card?.job && hover?.family === now.card?.family
-    if (event.type === 'down' && event.button === 'left') surface.setState({ ...now, over: id, down: id, card: hover })
-    else if (event.type === 'up' && event.button === 'left') {
-      // A press is told by its release over the piece: the state of a quick click is a frame behind.
+    if (event.type === 'down' && event.button === 'left') {
+      pressed = id
+      surface.setState({ ...now, over: id, down: id, card: hover })
+    } else if (event.type === 'up' && event.button === 'left') {
+      const start = pressed
+      pressed = undefined
+      if (start === undefined || start !== id) {
+        surface.setState({ ...now, over: id, down: undefined, card: hover })
+        return
+      }
       if (id === 'chooser' && isOpen) {
         // The panel shuts by itself, step by step, and says so when it is done.
         surface.setState({ ...now, over: id, down: undefined, card: undefined, isClosing: !now.isClosing, isDone: false })

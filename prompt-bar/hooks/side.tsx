@@ -6,6 +6,7 @@ const DOT = { width: 0.42, height: 0.1875, gap: 0.28 }
 export const BUTTON = 7.5
 
 type State = { isOver: boolean; isDown: boolean }
+let pressed = false
 
 // The Side chat button beside the bar: a bubble and two words, with no box of its own. A soft patch shows under
 // the pointer, and a press lands anywhere on the button, seen or not. This spot takes boxes and letters only, no pictures.
@@ -13,15 +14,23 @@ type State = { isOver: boolean; isDown: boolean }
 const Side: ClientModule<null, State> = (_, surface) => {
   const { Box, Text } = surface.elements
   const now = surface.state ?? { isOver: false, isDown: false }
+  if (surface.state === undefined) pressed = false
   surface.onPointer(event => {
     if (event.type === 'enter') surface.setState({ ...now, isOver: true })
-    if (event.type === 'leave') surface.setState({ isOver: false, isDown: false })
-    if (event.type === 'down' && event.button === 'left') surface.setState({ isOver: true, isDown: true })
-    // A press is told by its release over the button: the state of a quick click is a frame behind.
+    if (event.type === 'leave') {
+      pressed = false
+      surface.setState({ isOver: false, isDown: false })
+    }
+    const isInside = event.x >= 0 && event.y >= 0 && event.x < BUTTON && event.y < (surface.rows || 4)
+    if (event.type === 'down' && event.button === 'left') {
+      pressed = isInside
+      surface.setState({ isOver: isInside, isDown: isInside })
+    }
     if (event.type === 'up' && event.button === 'left') {
-      const isInside = event.x >= 0 && event.y >= 0 && event.x < BUTTON && event.y < (surface.rows || 4)
+      const clicked = pressed && isInside
+      pressed = false
       surface.setState({ isOver: isInside, isDown: false })
-      if (isInside) surface.post('press')
+      if (clicked) surface.post('press')
     }
   })
   // The theme's own colors, so it reads on a light page as on a dark one.

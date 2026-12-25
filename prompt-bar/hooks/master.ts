@@ -50,7 +50,7 @@ const clip = (text: string, head: number, tail: number) =>
 
 export function ask(draft: string, said: readonly Said[], isForced = false): string {
   const recent = said
-    .filter(one => one.text.trim() !== '')
+    .filter(one => typeof one?.text === 'string' && one.text.trim() !== '')
     .slice(-6)
     .map(one => `${one.role}: ${clip(one.text.trim(), 500, 1500)}`)
     .join('\n\n')
@@ -62,7 +62,10 @@ export function ask(draft: string, said: readonly Said[], isForced = false): str
 const CHIP = /\[(?:Image|Pasted text|\.\.\.Truncated text) #\d+[^\]\n]*\]/g
 const NOTES = /<notes>([\s\S]*?)<\/notes>/
 /** A reply that opens a part and never closes it was cut off: half a prompt is not put in the box. */
-export const isCut = (reply: string) => (/<prompt>/.test(reply) && !/<\/prompt>/.test(reply)) || (/^\s*<notes>/.test(reply) && !/<\/notes>/.test(reply))
+export const isCut = (reply: string) =>
+  (/<prompt>/.test(reply) && !/<\/prompt>/.test(reply)) ||
+  (/^\s*<notes>/.test(reply) && !/<\/notes>/.test(reply)) ||
+  (/^\s*<kept>/.test(reply) && !/<\/kept>/.test(reply))
 const PROMPT = /<prompt>([\s\S]*)<\/prompt>/
 const KEPT = /^\s*<kept>([\s\S]*?)<\/kept>\s*$/
 
