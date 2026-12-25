@@ -2,37 +2,33 @@
 
 ## 0.9.5
 
+Mostly fixes this time. The two buttons do their job more reliably, and the bar stays put in long chats.
+
 **Fix Text**
-- Splits run-together requests and keeps every "don't". An answer that drops one is not used.
-- Ordinary corrections (pc to PC, github to GitHub, 3pm to 3 PM) no longer get refused. A changed number, unit, link, path, quote or name still does.
-- Long drafts get room for a long answer, and one that was cut short is never used.
-- When an answer cannot go in the box, it is shown in the chat. Nothing you paid for is thrown away.
+- If you type three things in one long sentence, it now splits them up properly.
+- It keeps your "don't"s. If one goes missing, the new text isn't used.
+- It used to refuse small fixes like "pc" to "PC". That's sorted.
+- Works on long prompts now.
+- If something goes wrong, your draft stays as it was and you still get to see the new text in the chat.
 
 **Master prompt**
-- Short orders ("do concept C") are rewritten with what the chat says about them. When it leaves a draft alone it says why, and a second press rewrites it anyway.
-- "Brainstorm only", "ask me first" and every "don't" stay in the prompt. One that was left out is put back in your own words, and so are attachments.
-- Says when the rewrite left out a link, a path or a number of yours.
-- In the terminal, each line of the notes gets a line of its own.
+- Works on short prompts too. Something like "do the second one" gets filled in from what you were just talking about.
+- If it leaves your text alone, it tells you why. Press again and it rewrites it anyway.
+- If you said "just brainstorm" or "ask me first", that stays in.
 
 **The bar**
-- With the frame off it no longer disappears in a long, busy chat: the framed bar stands in and the frameless one comes back.
-- Stays after `/clear`.
-- Draws several times faster. It looks the same.
-- In a narrow window whole parts go one by one and nothing is cut in half.
-- A press counts only where it began. Dragging off a button cancels it.
-- The context ring follows the chat's real limit before it is compacted. Missing usage numbers show a dash.
+- No more vanishing in long, busy chats, and it stays after `/clear`.
+- Faster. It looks the same.
+- Fits narrow windows without cutting anything in half.
+- Pressed a button by mistake? Slide off it before you let go and nothing happens.
 
-**Undo**
-- Never overwrites text you typed after a rewrite.
+**Also**
+- Undo never touches anything you typed after a rewrite.
+- If a model you picked is gone, it tells you. It won't quietly use another one.
+- Error messages now say what to do.
+- The Update button should work on Macs and npm installs too. I could only test it on Windows, so tell me if it doesn't.
 
-**Models**
-- A saved model or level that no longer exists stops with a message. It is never swapped for another model on its own.
-- Errors say what to do: sign in, wait for the limit, choose another model.
-
-**Update button**
-- Looks for Claude Code in more places, for Macs and npm installs (tested on Windows only). Updates the copy that is running when there is more than one.
-
-Your settings carry over from every earlier version.
+Your settings stay as they are.
 
 ## 0.9.1 and before
 
