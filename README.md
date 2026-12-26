@@ -12,7 +12,7 @@ https://github.com/user-attachments/assets/8c5739d4-1920-4a9d-b799-0a2094f8f20d
 
 The texts are real answers from the two buttons. The waiting time is cut.
 
-The demo shows the desktop app with the `frame` option off. A fresh install has the frame on: the same buttons in a framed bar, without the Model/Effort panel. [Options](#options) says how to switch. There is also an [older video on TikTok](https://www.tiktok.com/@randomaimods/video/7722746039341550900), from before the two modes.
+The demo shows the desktop app with the `frame` option off. A fresh install has the frame on: the same buttons in a framed bar, without the Model/Effort panel. [Options](#options) says how to switch. The same demo, cut to a beat, is [on TikTok](https://www.tiktok.com/@randomaimods/video/7723578324546768149).
 
 ## Install
 
