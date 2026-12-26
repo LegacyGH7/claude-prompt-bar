@@ -6,7 +6,11 @@ I type fast and my prompts come out messy, so I made a bar that sits above the p
 
 The buttons only change the text in the box. You read it and press Enter yourself.
 
-[Watch it with sound](images/demo.mp4) (39 seconds). The texts are real answers from the two buttons. The waiting time is cut.
+The whole demo with sound (39 seconds, or [download it](images/demo.mp4?raw=true)):
+
+https://github.com/user-attachments/assets/8c5739d4-1920-4a9d-b799-0a2094f8f20d
+
+The texts are real answers from the two buttons. The waiting time is cut.
 
 The demo shows the desktop app with the `frame` option off. A fresh install has the frame on: the same buttons in a framed bar, without the Model/Effort panel. [Options](#options) says how to switch. There is also an [older video on TikTok](https://www.tiktok.com/@randomaimods/video/7722746039341550900), from before the two modes.
 
