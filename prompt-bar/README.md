@@ -6,9 +6,9 @@ One bar above the Claude Code prompt box, in the terminal, the desktop app's Cod
 
 **Fix Text** fixes spelling and grammar and splits several requests into clear points. It adds nothing. If a link, path, number, quote or piece of code would change, or a "don't" would go missing, your draft stays as it is. The new text is shown in the chat, with the reason.
 
-**Master prompt** rewrites the draft into a deeper prompt: what a pro would add, where to start, how to prove it. It has two modes:
+**Master prompt** rewrites the draft into a fuller prompt and fills in things you left out, like where to start and how to check the result. It has two modes:
 
-- **Standard**: a short, clear prompt. A few short notes on what a pro would think of appear in the chat; they are for you and are not sent.
+- **Standard**: a short, clear prompt. It also leaves a few short notes in the chat about things you may not have thought of; they're just for you and don't get sent.
 - **Advanced**: a full expert brief, often about twice as long, without the notes. It takes about the same time or a little longer. It works best on Fable or Opus, and is not recommended on Haiku at `low`. For a small fix, Standard does just as well.
 
 How to choose:
@@ -20,7 +20,7 @@ How to choose:
 
 Elsewhere, picking a mode starts the rewrite at once; with an empty box it only remembers the choice. The choice is kept from chat to chat. With Standard the button says Master prompt, with Advanced it says Advanced. In a narrow window the arrow can be missing: make the window wider.
 
-**Your limits are kept.** A "don't", an "ask me first" or an attachment that the rewrite left out is put back at its end, and so is a limit that it turned round. A link or a number that it left out is named. The check for forgotten limits is tested in English, German, Spanish, French and Arabic; a limit turned round is noticed best in English. It can miss one, and now and then it adds one that the prompt already says in other words, so read the prompt before you send it. When there is nothing to work with, Master prompt says why; a second press tries anyway, from what the chat is about.
+**If the rewrite forgets something.** When it leaves out a "don't", an "ask me first" or an attachment, or says the opposite of what you asked, the bar adds yours back at the end. A link or a number that it left out is named. The check for forgotten limits is tested in English, German, Spanish, French and Arabic; a limit turned round is noticed best in English. It can miss one, and now and then it adds one that the prompt already says in other words, so read the prompt before you send it. When there is nothing to work with, Master prompt says why; a second press tries anyway, from what the chat is about.
 
 **■ Stop** is what a button says while it works. Press it and your draft stays as it is. Sending the message stops it too. A rewrite that takes too long ends by itself with your draft unchanged.
 
@@ -37,7 +37,7 @@ Elsewhere, picking a mode starts the rewrite at once; with an empty box it only 
 - **Rings**: how full the context window is, and how much of the 5-hour and 7-day limits is used. Green up to 50%, yellow past 50%, red from 80%. A dash means Claude Code has no number yet. An account without these limits, such as an API key, loses their two rings after the first answer. An account with a spending limit gets a ring for it (`spend` or `$`). At most two limits are shown; the lowest is left out.
 - **Prompt cache**: `warm` with the minutes left, or `cold` (without the frame `cache 53m` or `cache cold`). The line with it is as long as the time left: green, yellow from 25 minutes, red from 10 (for the one-hour cache). The time comes from Claude Code itself.
 
-In a narrow window the bar shortens its words ("context" becomes "ctx"), then leaves parts out, the two buttons last. In the terminal it is one row at any width. On VS Code and phones it wraps. Nothing is cut in half.
+In a narrow window the bar shortens its words ("context" becomes "ctx"), then leaves parts out, the two buttons last. In the terminal it is one row at any width. On VS Code and phones it wraps, and so does the framed bar when the desktop window is very narrow. Nothing is cut in half.
 
 ## Models and options
 
@@ -60,7 +60,7 @@ To change an option, type `/plugin configure prompt-bar@prompt-bar-share` in Cla
 
 ## Without the frame (desktop app)
 
-The app draws a frame around the bar. Turn the `frame` option off and the bar floats above the message box without it. It stands on the app's page color, which a plugin is not told, so the `look` option says whether you use the app dark or light. Chat text passes behind it as you scroll.
+The app draws a frame around the bar. Turn the `frame` option off and the bar floats above the message box without it. It uses the app's background color, but a plugin can't see whether the app is dark or light, so set `look` to match yours. Chat text passes behind it as you scroll.
 
 **Model/Effort** opens a small panel above the bar: a row each for Fix Text, Master prompt and Advanced, with its model and reasoning level, and Dark / Light at the right end. Advanced goes with Master prompt until you pick something in its own row; from then on it keeps its own. In a smaller window the button is just `≡`, and in a narrow one it is left out.
 
@@ -86,7 +86,7 @@ Click a button, or press Ctrl+X, then Tab, then one key:
 | `r` | put a waiting rewrite (`↷`) in the box |
 | `c` | fold the bar |
 
-The keys also work where the row has no room for their button. After one key the keyboard is the message box's again, so what you type next is text and Enter sends.
+The keys also work where the row has no room for their button. After one key you're back in the message box, so you can keep typing and Enter sends as usual.
 
 **Known limit:** in a terminal where Claude Code draws inline, as part of the normal scrolling text, a draft taller than the window pushes the bar up out of view. A plugin cannot change that. In full-screen view (`/tui fullscreen`) the bar stays in sight.
 

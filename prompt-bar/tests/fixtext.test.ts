@@ -630,3 +630,30 @@ test('a list typed without dots whose points are facts is not announced as missi
   expect(left('1 cup of flour 2 eggs 3 spoons of sugar write a recipe', 'Write a recipe:\n1. Mix the flour and eggs.\n2. Add the sugar.\n3. Bake.')).toBe('1')
   expect(left('1 room for 2 people in vienna', '1. Find a room.\n2. Book it.')).toBe('1')
 })
+
+test('a sentence that opens like code may be mended, and a line of code may not', () => {
+  for (const [draft, good] of [
+    ['function getUser(id) dosnt retrun anything', "function getUser(id) doesn't return anything."],
+    ['function getUser(id) dosnt retrun anything', "Function getUser(id) doesn't return anything."],
+    ['function to chek the email (the one we made) dosnt work', "The function to check the email (the one we made) doesn't work."],
+    ['let the user pick a theme, defualt = dark', 'Let the user pick a theme, default = dark.'],
+    ['let me kno wen its done, score = 10 is enuf', "Let me know when it's done, score = 10 is enough."],
+  ] as const) expect([draft, lost(draft, good)]).toEqual([draft, undefined])
+  for (const [draft, bad] of [
+    ['const cahce = new Map()', 'const cache = new Map()'],
+    ['function recieve(msg){}', 'function receive(msg){}'],
+    ['async function recieve(msg) {', 'async function receive(msg) {'],
+    ['let cahce: Map<string, number>', 'let cache: Map<string, number>'],
+    ['let [a, cahce] = pair', 'let [a, cache] = pair'],
+    ['var usre string = "a"', 'var user string = "a"'],
+    ['let mut cahce = open()', 'let mut cache = open()'],
+    ['const int lenght = 5', 'const int length = 5'],
+    ['const user = getThing() as Totla', 'const user = getThing() as Total'],
+  ] as const) expect([draft, lost(draft, bad) !== undefined]).toEqual([draft, true])
+})
+
+test('a long run of spaces behind "function" is read quickly', () => {
+  const from = performance.now()
+  lost(`function${' '.repeat(50_000)}x`, 'Function x.')
+  expect(performance.now() - from).toBeLessThan(400)
+})

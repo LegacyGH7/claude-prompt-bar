@@ -1,11 +1,31 @@
 # Changelog
 
-## 0.9.7
+## 0.9.8
 
-Advanced can have its own model, and Master prompt keeps to your limits better: it notices more of those that were turned round, puts back only what is missing, and adds fewer of its own.
+Small fixes. Nothing looks different.
 
 **Fixed: Master prompt**
-- **A limit turned round comes back more often.** You wrote "no javascript" and the rewrite says "use a little JavaScript": your "no javascript" now stands at the end again. The same goes for "under 150 words" that became "at least 150", and "keep the coupon field" that became "remove the coupon field".
+- A rule typed as a dash or star bullet, like "- no new libraries", now gets added back too if the rewrite forgets it. Bullets that start with "no", "avoid" or "skip" used to be missed.
+- "You can change anything except the api" now counts as a rule.
+- German: rules like "Das Design nicht ändern" and "nichts löschen" are no longer missed.
+- Folder patterns like `src/**/index.ts` keep their stars.
+- A line that gets added back now starts with a capital, also when it begins with "make" or "go".
+
+**Fixed: Fix Text**
+- Sentences that start like code, such as "function getUser(id) dosnt work", can be fixed now. Before, Fix Text took them for code and left them alone.
+
+**Fixed: the bar**
+- With the frame off and two chats open, the fold arrow could need a second press.
+
+**Better**
+- Clearer option texts and README.
+
+## 0.9.7
+
+Advanced can have its own model now, and Master prompt is better at sticking to what you asked for.
+
+**Fixed: Master prompt**
+- **Catches more rewrites that say the opposite of what you asked.** If you wrote "no javascript" and the rewrite says "use a little JavaScript", your "no javascript" now gets added back at the end. The same goes for "keep it under 150 words" that became "at least 150", and "keep the coupon field" that became "remove the coupon field".
 - **Only the missing part comes back.** On a draft typed as one long line, a forgotten limit used to bring the whole draft back with it. Now it is just that limit, with its place, its condition or its exception beside it: "On mobile, no big images", "No dairy, but butter is ok". Where a limit runs on without a comma or an "and" before it, the whole line can still come back.
 - **Advanced stretches your limits less often.** "Don't mention the price" should now stay about the price, instead of growing into a list of other things to avoid.
 
@@ -16,7 +36,7 @@ Advanced can have its own model, and Master prompt keeps to your limits better: 
 - **Fable can follow its newest version too.** `fable` is now a choice for both buttons, beside `opus`, `sonnet` and `haiku`. The defaults have not changed.
 - **Important warnings stay in the chat.** When a link or number is missing from the rewrite, or Fix Text took a "no" for a typing slip, the message no longer disappears after ten seconds.
 - **More time for the first choice** between Standard and Advanced: thirty seconds instead of ten.
-- **Clearer messages.** A model your plan doesn't include now comes with how to change it, and a rewrite that was not used says what you can do with it. The notes that Standard writes say that they are for you only.
+- **Clearer messages.** A model your plan doesn't include now comes with how to change it, and a rewrite that was not used says what you can do with it. Standard's notes now say they're only for you.
 - **New pictures, a new demo and a clearer README**, with the way back from an older version.
 
 **Good to know**

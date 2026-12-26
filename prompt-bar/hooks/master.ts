@@ -265,7 +265,7 @@ function tells(one: string): boolean {
   if (/\p{Script=Arabic}/u.test(one)) return /(?<!\p{L})(?:لا|ما) ت(?:عمل|ظهر|فتح|شتغل|حم[ّ]?ل|ستجيب|حفظ|نتهي|بدأ|توقف)(?!\p{L})/u.test(one) || !ARABIC_ORDER.test(one) && (/(?<!\p{L})[وف]?(?:لا|ما|لم) ?[يأن]\p{L}|(?<!\p{L})[وف]?لم(?!\p{L})/u.test(one) || /^(?:ال|هذا|هذه|[يت]\p{L}{3,} ال)/u.test(one.trim()))
 
   // "Das Logo nicht anfassen" is an order: the verb stands at the end as it is in a dictionary.
-  return FAILS.test(one) || (SUBJECT.test(one.trim()) && !MODAL.test(one) && !(/^(?:der|die|das|den|dem)\b.*\bnicht \p{L}+en\W*$/iu.test(one.trim())))
+  return FAILS.test(one) || (SUBJECT.test(one.trim()) && !MODAL.test(one) && !(/^(?:der|die|das|den|dem)\b(?:.*\bnicht \p{L}+en|(?!.*(?<!\p{L})(?:sich|kann|können|ich|wir|man|du|ist|sind|war|waren|wirkt|lässt|lassen|wollen|möchten|modern|gestern)(?!\p{L})).*\bnicht \p{L}+(?:ern|eln))\W*$/iu.test(one.trim())))
 }
 
 const SMALL = new Set(('this that with from into your they them then than when what have just also until without never dont don only please before anything everything nothing the and not for any all are was you its can cannot must has had but want ask ' +
@@ -415,6 +415,8 @@ const MIND = new RegExp(`(?<!\\p{L})(?:${THOUGHT}|ideen?|konzept|idées?)(?!\\p{
 const NO_WORK = /\b(?:do not|don'?t|never|without) (?:\w+ ){0,3}?(?:writ|build|implement|chang|start|mak|edit|creat|cod)\w*,? (?:\w+,? ){0,3}?(?:any ?thing|code|files?|yet)\b|(?<!\p{L})(?:nichts um(?![\p{L}])|setz\p{L}* (?:\p{L}+ ){0,5}nichts (?:davon )?um|nichts umsetzen|no (?:implementes|construyas|cambies|programes) nada|n'impl[eé]mente\p{L}* rien|ne (?:change|code|construis)\p{L}* rien)(?!\p{L})/iu
 // "lade noch nichts hoch", "voer niets uit": an order, where "da passiert nichts" tells what is wrong.
 const LEAVES = /(?<!\p{L})(?:noch|nog|bitte|auch) nie(?:ts|chts)(?!\p{L})|^\p{L}+ (?:\p{L}+ ){0,2}nie?(?:ts|chts)(?!\p{L})/iu
+// "Nichts am Design ändern", "und nichts kaputt machen"; not "nichts funktioniert mehr".
+const NICHTS = /^(?:(?:und|aber|bitte) )*nichts (?!als |neues |(?:mehr )?zu )(?!.*(?<!\p{L})(?:wird|wurden?|kann|konnten?)(?!\p{L}))(?!(?!kaputt)\p{L}+t )(?:\p{L}+ )*\p{L}+n[.!]*$/iu
 const HAPPENS = /(?<!\p{L})(?:mir|dir|uns|da|hier|passier|fäll|gescheh|komm|geh|läuft|tut|zeig|steh|erschein|sieh|seh|find|versteh|weiß|weiss|hab|hat|hilft|bringt|gebeur|zie|werkt|is|ist|war|gibt)\p{L}*(?!\p{L})/iu
 // The same as "unchanged".
 const UNTOUCHED = /(?<!\p{L})(?:unverändert\p{L}*|unangetastet|unberührt|intact[oae]?s?|qued\p{L}+ igual(?:es)?|tal(?:es)? cual(?:es)?|tal(?:es)? como est[aá]n?|bleib\p{L}*,? (?:so,? )?wie (?:es|sie|er|ist|sind)|rest\p{L}* (?:le|la|les) mêmes?|tel(?:le)?s? quel(?:le)?s?|onveranderd|كما ه[وي]|без изменений)(?!\p{L})/iu
@@ -467,6 +469,10 @@ type Kind = Pick<Limit, 'numbers' | 'cue' | 'isPlain'>
 const HARD: Kind = { numbers: [], isPlain: false }
 
 /** The limits that have no "do not" in them and share their words with plain facts. `before` is the sentence up to the clause. */
+// "You can change anything except the api" is as much a limit as "change anything except the api".
+// "Right now you can change everything except your email" tells what is wrong.
+const NOW = /\b(?:right now|currently|at the moment|today|bug:|in (?:(?:the|our|my) )?(?:app|settings|admin|menu|profile))/i
+const MAY = /\b(?:(?:you|u|anything|everything)(?: else)? (?:can|may)(?: be)?|all \w+ (?:can|may) be) (?:chang|edit|touch|modif|mov|renam|rewrit|replac)/i
 function kindOf(one: string, before: string): Kind | undefined {
   const [isOrder, isFact] = [ORDER.test(one), STATES.test(one)]
   // "Before you run anything, show me": the order comes second.
@@ -481,7 +487,7 @@ function kindOf(one: string, before: string): Kind | undefined {
   if (TOPS.test(one) && figures(before).length > 0) return { numbers: figures(before).slice(-1), isPlain: true }
   if (UNDER.test(one) && isAsked && !isFact) return { numbers: figures(one), isPlain: true }
   if (ALL.test(one) || (JUST.test(one) && ORDER.test(before) && !isFact)) return HARD
-  if (EXCEPT.test(one) && isOrder && !/\b(?:works?|runs?|fails?|loads?|passes|happens?)\b/i.test(one)) return HARD
+  if (EXCEPT.test(one) && (isOrder || (MAY.test(one) && !NOW.test(`${before} ${one}`))) && !/\b(?:works?|runs?|fails?|loads?|passes|happens?)\b/i.test(one)) return HARD
   if (EARLIER.test(one) && isAsked) return { numbers: figures(before).slice(-1), cue: CUES.time, isPlain: true }
   if (ONCE.test(one.replace(/"[^"]*"/g, '')) && isAsked && !isFact && !/\b(?:happened|happens|saw|tried|worked|failed|crashed)\b/i.test(one)) return { numbers: [], cue: CUES.once, isPlain: true }
   if (ELSE.test(one)) return { numbers: [], cue: CUES.alone, isPlain: true }
@@ -541,7 +547,7 @@ function limits(sentence: string, isEnglishDraft = true): Limit[] {
     if (TOPS.test(clause) && figures(above).length > 0) return kindOf(clause, above)
     if (isAbroad && tells(clause)) return undefined
     if (!isAbroad && restricts(clause)) return ONCE.test(clause) && stems(clause).length === 0 ? kindOf(clause, above) ?? HARD : HARD
-    if (!isEnglish && !tells(clause) && (refusals(isAbroad ? clause : clause.replace(ENGLISH_NO, ' ')) > 0 || ABROAD.test(clause) || ASKED.test(clause) || RESTRICTS.test(clause) || (LEAVES.test(clause) && !HAPPENS.test(clause)) || /^\p{L}+ nichts(?!\p{L})/iu.test(clause) || /(?<!\p{L})n'\p{L}+ (?:pas|rien|jamais|aucune?|plus)(?!\p{L})/iu.test(clause))) return { numbers: ABROAD.test(clause) ? figures(clause) : [], isPlain: ABROAD.test(clause) }
+    if (!isEnglish && !tells(clause) && (refusals(isAbroad ? clause : clause.replace(ENGLISH_NO, ' ')) > 0 || ABROAD.test(clause) || ASKED.test(clause) || RESTRICTS.test(clause) || (LEAVES.test(clause) && !HAPPENS.test(clause)) || /^\p{L}+ nichts(?!\p{L})/iu.test(clause) || (NICHTS.test(clause) && !HAPPENS.test(clause)) || /(?<!\p{L})n'\p{L}+ (?:pas|rien|jamais|aucune?|plus)(?!\p{L})/iu.test(clause))) return { numbers: ABROAD.test(clause) ? figures(clause) : [], isPlain: ABROAD.test(clause) }
 
     // "If you cannot find a number, say so instead of estimating": the condition and what to do then are one.
     return kindOf(/^(?:and |but )?(?:if|before)\b/i.test(clause) && i + 1 < pieces.length ? `${clause}, ${told(pieces[i + 1]!)}` : clause, above)
@@ -584,8 +590,8 @@ function limits(sentence: string, isEnglishDraft = true): Limit[] {
   return out
 }
 
-// A command name keeps its small letter at the head of a sentence.
-const TOOL = /^(?:npm|npx|pnpm|yarn|git|curl|sudo|cd|ls|rm|pip|node|bun|deno|cargo|go|docker|kubectl|ssh|make)\b/
+// A command name keeps its small letter at the head of a sentence. "Make a quiz" and "go through every file" are no commands.
+const TOOL = /^(?:npm|npx|pnpm|yarn|git|curl|sudo|cd|ls|rm|pip|node|bun|deno|cargo|go(?= (?:build|test|run|mod|get|vet|fmt|install|generate)\b)|docker|kubectl|ssh|make(?= [\w-]+(?:[.!?]|$)))\b/
 /** The person's own words, put back as a finished sentence: a capital, and a full stop. */
 function finished(said: string): string {
   const one = said.trim().replace(/^(?:[-*•]|\d{1,2}[.)])\s+/, '').replace(/^(?:and|but)\s+/i, '').replace(/^و(?=لا(?!\p{L})|بدون|ما ت|اس[أا]ل|انتظر)/u, '')
@@ -828,7 +834,9 @@ export function forgotten(typed: string, rewritten: string): string[] {
   const [draft, text] = [typed, rewritten].map(one => one.replace(/[ \t]{3,}/g, '  ')) as [string, string]
   const isEnglish = ENGLISH.test(draft)
   const orders = split(text, /(?<=[.!?;:])\s+|\n+/)
-  const said = sentences(draft).map((one, i) => i === 0 ? answered(one, orders) : one).map(sentence => ({ sentence, limits: limits(sentence, isEnglish) }))
+  // A list typed with dashes or stars: the mark stands before the "no" that makes the line a limit.
+  const typedLines = sentences(draft).map(one => one.replace(/^[-*•–—][ \t]+(?:\[[ x]?\][ \t]+)?/i, '')).filter(Boolean)
+  const said = typedLines.map((one, i) => i === 0 ? answered(one, orders) : one).map(sentence => ({ sentence, limits: limits(sentence, isEnglish) }))
   const told = clauses(text, isEnglish)
   const known = new Map<string, boolean>()
   const isAgainst = (ban: Ban) => {
@@ -1052,8 +1060,8 @@ const LABEL = /^(?:\*\*)?(?:here(?:'s| is) (?:the|your|a) [^\n:]{0,40}prompt|(?:
 const BACK = /\b(?:do you mean|did you mean|could you (?:tell|clarify|share|specify|explain)|can you (?:clarify|specify)|which .{0,40}\b(?:do|did|are|were) you\b|what (?:exactly )?(?:do|did) you (?:mean|want))/i
 const ASKS = /[?؟？]|^\s*(?:why|what|how|which|where|when|who|can|could|is|are|does|do|did|should|would|will)\b/i
 const asksBack = (text: string, draft: string) => !ASKS.test(draft) && BACK.test(text) && sentences(text).every(one => /[?؟？]["')\]]?$/.test(one))
-// Bold shows as two stars in the box. Stars the draft itself uses are the person's own.
-const plain = (text: string, draft: string) => draft.includes('**') ? text : text.replace(/(?<![\w*`])\*\*(?=[^\s*])([^*\n`]+?)(?<=[^\s*])\*\*(?![\w*`])/g, '$1')
+// Bold shows as two stars in the box. Stars the draft itself uses are the person's own, and src/**/index.ts is a path.
+const plain = (text: string, draft: string) => draft.includes('**') ? text : text.replace(/(?<![\w*`]|(?<!\*\*)[/\\])\*\*(?=[^\s*])(?![/\\][^*\n`]*[/\\]\*\*)([^*\n`]+?)(?<=[^\s*])\*\*(?![\w*`])/g, '$1')
 
 const QUOTED: readonly (readonly [string, string])[] = [['"', '"'], ['“', '”'], ["'", "'"], ['‘', '’'], ['«', '»'], ['„', '“'], ['「', '」']]
 const LISTS = /^[ \t]*[([]?\d{1,2}[.):]/m

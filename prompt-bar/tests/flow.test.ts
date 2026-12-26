@@ -1706,3 +1706,13 @@ test('in the terminal the working button reads Stop, a second press on it cancel
   expect(w.draft).toBe('Improve the page.')
   await ui.unmount()
 })
+
+test('the fold arrow goes by what this chat shows, also when another chat has just folded its own bar', async () => {
+  for (const isShut of [false, true]) {
+    const one = bar(FLOAT, { shut: isShut })
+    await one.floating()
+    one.w.store.shut = !isShut // the other chat
+    await one.tap('fold')
+    expect([isShut, one.w.store.shut]).toEqual([isShut, !isShut])
+  }
+})

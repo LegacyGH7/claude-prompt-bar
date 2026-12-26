@@ -348,7 +348,8 @@ function unclosed(text: string): string {
 }
 
 // A line of code typed without a fence: "const cahce = new Map()", "function recieve(msg){}", "x = y;"
-const CODED = /^[ \t]*(?:(?:const|let|var)[ \t]+[\w$[{][^=\n]*=|(?:async[ \t]+)?function\b[^(\n]*\(|def[ \t]+\w+[ \t]*\(|#include\b)/
+// "let the user pick, defualt = dark" and "function to chek (the one we made)" are sentences.
+const CODED = /^[ \t]*(?:(?:const|var)[ \t]+[\w$[{][^=\n]*=|(?:const|let|var)[ \t]+(?:mut[ \t]+)?(?:[[{]|[\w$]+[ \t]*[:=])|(?:async[ \t]+)?function\b[ \t]*(?:\*[ \t]*)?(?:[\w$]+[ \t]*)?[(<]|def[ \t]+\w+[ \t]*\(|#include\b)/
 const isCode = (line: string) => CODED.test(line) || (/[;{}]$/.test(line.trimEnd()) && /[=()]/.test(line))
 /** The first name in an unfenced line of code that was "mended": the code calls it that elsewhere. */
 function recoded(before: string, after: string): string | undefined {
@@ -356,7 +357,12 @@ function recoded(before: string, after: string): string | undefined {
   if (code.length === 0) return undefined
   const there = new Set(after.match(/\w+/g) ?? [])
 
-  return code.flatMap(line => line.match(/[A-Za-z_]\w+/g) ?? []).find(name => !there.has(name))
+  // "function getUser(id) dosnt work": the words behind the bracket are the person's, no code.
+  return code.map(line => {
+    const bare = line.replace(/(?<=[)};])(?![ \t]+(?:as|return|instanceof|satisfies)\b)[ \t]+[\p{L}']+(?:[ \t]+[\p{L}']+)+[ \t]*[?.!]*$/u, '')
+
+    return bare === line ? line : bare.replace(/^[ \t]*function\b/, '')
+  }).flatMap(line => line.match(/[A-Za-z_]\w+/g) ?? []).find(name => !there.has(name))
 }
 
 // obj.save, and "it works.then" where only a space is missing.

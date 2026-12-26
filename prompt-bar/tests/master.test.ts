@@ -1022,3 +1022,40 @@ test('a very long draft with many limits is read quickly', () => {
   forgotten(`no javascript${' '.repeat(40_000)}please`, 'Use JavaScript.')
   expect(performance.now() - from).toBeLessThan(2_500)
 })
+
+test('a limit typed as a bullet counts like any other line', () => {
+  const text = 'Make the settings page load faster. Find what costs the most and fix that first.'
+  for (const mark of ['- ', '* ', '• ', '1. ', '- [ ] ', '']) {
+    expect([mark, forgotten(`make the settings page faster\n${mark}no new libraries\n${mark}no layout changes`, text)]).toEqual([mark, ['No new libraries.', 'No layout changes.']])
+    for (const one of ['ignore the old theme', 'avoid jquery', 'skip the footer', "don't touch the login"]) expect([mark + one, forgotten(`make the settings page faster\n${mark}${one}`, text).length]).toEqual([mark + one, 1])
+  }
+  // Kept in the rewrite: nothing is added.
+  expect(forgotten('make it faster\n- no new libraries', 'Make it faster. Do not add new libraries.')).toEqual([])
+})
+
+test('German limits that end in "nicht ändern" or open with "nichts" come back, and a report of a fault does not', () => {
+  const text = 'Mach die Startseite schneller. Finde zuerst heraus, was am meisten Zeit kostet.'
+  for (const one of ['Das Design nicht ändern.', 'Das Design nicht verändern.', 'Nichts am Design ändern.', 'Die Texte nicht anfassen.', 'Die Dateien von gestern nicht löschen.', 'Den Code den ich gestern geschrieben habe nicht anfassen.', 'Das Logo das wir haben nicht anfassen.']) expect([one, forgotten(`Mach die Startseite schneller. ${one}`, text)]).toEqual([one, [one]])
+  for (const one of [', nichts löschen', ' und nichts kaputt machen']) expect([one, forgotten(`Mach die Startseite schneller${one}`, text).length]).toEqual([one, 1])
+  for (const one of ['nichts funktioniert mehr seit gestern', 'Die Bilder lassen sich nicht ändern', 'Die Bilder kann man nicht ändern', 'Die App lässt mich nicht speichern.', 'Das Passwort konnte ich nicht ändern', 'Die Seite wirkt nicht modern', 'nichts wird geladen', 'nichts neues seit gestern']) expect([one, forgotten(`Mach die Startseite schneller. ${one}`, text)]).toEqual([one, []])
+})
+
+test('"you can change anything except" is a limit, and what an app allows is none', () => {
+  const text = 'Make the settings page faster and clean up its code. Find what costs the most and fix that first.'
+  for (const one of ['you can change anything except the api', 'everything can change except the api', 'you can edit all files except config.json', 'change anything except the login']) expect([one, forgotten(`make the settings page faster, ${one}`, text).length]).toEqual([one, 1])
+  expect(forgotten('make the settings page faster. all users can edit posts except guests', text)).toEqual([])
+  for (const one of ['right now you can change everything except your email. add that', 'currently you can edit everything except the title, fix that', 'in settings you can change everything except the language']) expect([one, forgotten(one, 'Add a way to change the email address in the settings.')]).toEqual([one, []])
+})
+
+test('bold loses its stars and a path with stars keeps them', () => {
+  const box = (text: string) => clean(text, 'make both index files export the new type', 'master')
+  expect(box('Update src/**/index.ts and lib/**/index.ts so both export the new type.')).toBe('Update src/**/index.ts and lib/**/index.ts so both export the new type.')
+  expect(box('Update **/index.ts and lib/** so both export the new type.')).toBe('Update **/index.ts and lib/** so both export the new type.')
+  expect(box('Update **both files** and **/src/index.ts** so they export the new type.')).toBe('Update both files and /src/index.ts so they export the new type.')
+  expect(box('Test it on **Mac**/**Windows** and open **/login page**.')).toBe('Test it on Mac/Windows and open /login page.')
+})
+
+test('a line that is put back opens with a capital, and a command keeps its small letter', () => {
+  expect(forgotten('make a quiz with 10 questions, only one right answer each, no trick questions', 'Write a quiz with 10 questions.').every(one => /^\p{Lu}/u.test(one))).toBe(true)
+  expect(forgotten('go through every file in src, only list the ones with bugs', 'Read each file in src.').every(one => /^\p{Lu}/u.test(one))).toBe(true)
+})

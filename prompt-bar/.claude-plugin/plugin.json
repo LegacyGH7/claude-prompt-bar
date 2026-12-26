@@ -1,6 +1,6 @@
 {
   "name": "prompt-bar",
-  "version": "0.9.7",
+  "version": "0.9.8",
   "engines": {
     "claude-code": ">=2.1.333"
   },
@@ -14,7 +14,7 @@
     "model": {
       "type": "string",
       "title": "Master prompt model",
-      "description": "The model that rewrites your draft when you press Master prompt: Fable 5.2 unless you choose another. Advanced uses it too, unless it has its own below. fable, opus, sonnet and haiku follow the newest of each; a claude- name keeps that one version. With the frame off, a choice made in Model/Effort goes before this until you change this option.",
+      "description": "The model that rewrites your draft when you press Master prompt: Fable 5.2 unless you choose another. Advanced uses it too, unless it has its own below. fable, opus, sonnet and haiku follow the newest of each; a claude- name keeps that one version. With the frame off, what you pick in Model/Effort is used instead, until you change this option.",
       "default": "claude-fable-5-2",
       "options": [
         "fable",
@@ -41,7 +41,7 @@
     "effort": {
       "type": "string",
       "title": "Master prompt reasoning",
-      "description": "How hard that model thinks. Higher is slower and uses more of your limits. A model without reasoning levels ignores it. With the frame off, a choice made in Model/Effort goes before this until you change this option.",
+      "description": "How hard that model thinks. Higher is slower and uses more of your limits. A model without reasoning levels ignores it. With the frame off, what you pick in Model/Effort is used instead, until you change this option.",
       "default": "medium",
       "options": [
         "low",
@@ -54,7 +54,7 @@
     "advancedModel": {
       "type": "string",
       "title": "Advanced model",
-      "description": "The model for Master prompt's Advanced mode. same: the one Master prompt uses. With the frame off, a choice made in Model/Effort goes before this until you change this option.",
+      "description": "The model for Master prompt's Advanced mode. same: the one Master prompt uses. With the frame off, what you pick in Model/Effort is used instead, until you change this option.",
       "default": "same",
       "options": [
         "same",
@@ -82,7 +82,7 @@
     "advancedEffort": {
       "type": "string",
       "title": "Advanced reasoning",
-      "description": "How hard the Advanced model thinks. same: as hard as Master prompt. With the frame off, a choice made in Model/Effort goes before this until you change this option.",
+      "description": "How hard the Advanced model thinks. same: as hard as Master prompt. With the frame off, what you pick in Model/Effort is used instead, until you change this option.",
       "default": "same",
       "options": [
         "same",
@@ -96,7 +96,7 @@
     "fixModel": {
       "type": "string",
       "title": "Fix Text model",
-      "description": "The model that corrects your draft when you press Fix Text: Opus 5.6 unless you choose another. Sonnet or Haiku uses less of your limits. With the frame off, a choice made in Model/Effort goes before this until you change this option.",
+      "description": "The model that corrects your draft when you press Fix Text: Opus 5.6 unless you choose another. Sonnet or Haiku uses less of your limits. With the frame off, what you pick in Model/Effort is used instead, until you change this option.",
       "default": "claude-opus-5-6",
       "options": [
         "fable",
@@ -135,7 +135,7 @@
     "look": {
       "type": "string",
       "title": "Frameless bar colors (desktop app)",
-      "description": "With the frame off, the bar stands on the app's page color. The app does not tell a plugin whether it is in its dark or its light look, so say which one you use.",
+      "description": "Only used with the frame off. A plugin can't tell if the app is in dark or light mode, so pick the one you use. Once you have pressed Dark or Light in Model/Effort, this option no longer counts: change it there.",
       "default": "dark",
       "options": [
         "dark",

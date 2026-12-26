@@ -1469,7 +1469,8 @@ export const register: Register = (on, options) => {
           if (extra !== undefined) return {}
           const job = JOBS.find(one => one === name)
           if (press === 'fold') {
-            await $.store.set('shut', (await $.store.get('shut')) !== true)
+            // By what this chat shows: another chat may have folded its own bar since.
+            await $.store.set('shut', !(kept?.isShut ?? (await $.store.get('shut')) === true))
           } else if (name === 'look' && kind === 'tone' && (id === 'dark' || id === 'light')) {
             await $.store.set('look', id)
           } else if (job !== undefined && id !== undefined) {
