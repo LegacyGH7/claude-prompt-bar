@@ -4,17 +4,19 @@
 
 I type fast and my prompts come out messy, so I made a bar that sits above the prompt box in Claude Code. One button cleans up what you typed, another turns it into a much better prompt. The bar also shows how much of your usage is gone.
 
-The buttons only change the text in the box. You read it and press Enter yourself.
+The buttons only change the text in the box. You read it and press Enter yourself. Fix Text and Master prompt run on your own Claude plan, so they use some of your limits ([more on that](#privacy-and-usage)).
 
-The whole demo with sound (39 seconds, or [download it](images/demo.mp4?raw=true)):
+The demo with sound (39 seconds, or [download it](images/demo.mp4?raw=true)):
 
 https://github.com/user-attachments/assets/8c5739d4-1920-4a9d-b799-0a2094f8f20d
 
-The texts are real answers from the two buttons. The waiting time is cut.
+What the two buttons write in the demo is real. I cut out the waiting.
 
-The demo shows the desktop app with the `frame` option off. A fresh install has the frame on: the same buttons in a framed bar, without the Model/Effort panel. [Options](#options) says how to switch. The same demo, cut to a beat, is [on TikTok](https://www.tiktok.com/@randomaimods/video/7723578324546768149).
+The demo shows the desktop app without the frame around the bar. A fresh install has the frame: the same buttons ([picture](#everything-else-on-the-bar)), but no Model/Effort panel. To get the bar from the demo, turn the `frame` option off ([Options](#options)). The same demo, cut to a beat, is [on TikTok](https://www.tiktok.com/@randomaimods/video/7723578324546768149).
 
 ## Install
+
+Run this in a terminal:
 
 ```
 claude plugin install prompt-bar --marketplace LegacyGH7/claude-prompt-bar
@@ -24,7 +26,7 @@ Restart Claude Code and it's there: in the terminal, the desktop app's Code tab 
 
 No terminal? In the desktop app, click **+** next to the prompt box, then **Plugins**, **Add marketplace**, and enter `LegacyGH7/claude-prompt-bar`. Then click **Add plugin**.
 
-**Which Claude Code version?** 2.1.333 or newer. I built and tested this on 2.1.355. If nothing appears, update Claude Code first.
+You need Claude Code 2.1.333 or newer. I built and tested this on 2.1.355, on Windows. It should work on Mac and Linux too, but I haven't tried it there. If nothing appears, update Claude Code first.
 
 ## Fix Text
 
@@ -42,7 +44,7 @@ It adds no requests of its own. If its answer would change a number, a link, a f
 
 ## Master prompt
 
-Turns a short draft into the prompt a pro would write: where to start, what good looks like, how to prove it. For a word like "it", it looks at what you were just talking about.
+Rewrites a short draft into a fuller prompt. It fills in things you left out, like where to start and how to check the result. For a word like "it", it looks at what you were just talking about.
 
 It has two modes. The first time you press it, it asks which one you want. (The terminal doesn't ask: it starts with Standard.)
 
@@ -65,9 +67,9 @@ The mode you pick is remembered. With Standard the button says **Master prompt**
 
 Picking a mode with a draft in the box starts the rewrite at once. In the terminal it only switches. No arrow? Make the window a bit wider.
 
-Standard also writes a few short notes in the chat: what a pro would think of. They are for you and are not sent.
+Standard also leaves a few short notes in the chat about things you may not have thought of. They're just for you and don't get sent.
 
-**What you ruled out stays ruled out.** "Brainstorm only" stays a brainstorm, and "ask me before you delete" stays in. If the rewrite forgets a "don't" or turns it round, the bar adds it at the end in your own words. This is tested in English, German, Spanish, French and Arabic, and works best in English. No check catches everything, so read the prompt before you send it.
+It tries to stick to your rules, like "brainstorm only" or "ask me before you delete". If the rewrite forgets a "don't" or turns it round, the bar adds it at the end in your own words. This is tested in English, German, Spanish, French and Arabic, and works best in English. No check catches everything, so read the prompt before you send it.
 
 If your draft gives it nothing to work with ("yes"), it leaves it alone and says why. Press again and it tries anyway, from what you were just talking about.
 
@@ -116,7 +118,7 @@ You never have to set any of these.
 
 With the frame off you can also use the **Model/Effort** button. If you set a model both there and in the options, the one you changed last counts. The button only counts for the bar without a frame: the terminal, VS Code, the phone and the framed bar always use the options above. A choice made in a chat that was open before you changed the option does not carry over to new chats.
 
-Your plan decides which models you can use. One you can't use says so, and your draft stays. The two versions in the table stay as they are. To follow the newest one, set `fixModel`, `model` or `advancedModel` to `fable`, `opus`, `sonnet` or `haiku`; for one exact version, use a name such as `claude-opus-5-6`.
+Your plan decides which models you can use. If you pick one you can't use, the bar tells you and leaves your draft alone. The defaults are fixed versions. If you'd rather always get the newest one, set `fixModel`, `model` or `advancedModel` to `fable`, `opus`, `sonnet` or `haiku`. For one exact version, use a name like `claude-opus-5-6`.
 
 ## Update
 
@@ -171,9 +173,9 @@ claude plugin install prompt-bar --marketplace LegacyGH7/claude-prompt-bar
 
 - **The bar is gone while you write a long draft in the terminal.** Some terminals show Claude Code inline, as part of the normal scrolling text. There, a draft taller than the window pushes the bar up out of view, and a plugin can't change that. It's back when the draft is shorter. Typing `/tui fullscreen` in Claude Code switches to its full-screen view, where the bar stays in sight.
 - **Pasted text.** A long paste shows up as `[Pasted text #1 +26 lines]`, and that mark is all the buttons can read. They work on the words around it and leave the paste as it is. Paste the same text again to unfold it.
-- **Frame off, very busy computer.** The app can drop the bar's drawing for a moment. It comes back by itself, usually within seconds. While the computer stays busy it is tried again every half minute. The framed bar never takes its place. If the bar stays away, turn the `frame` option on.
-- **Typing in the very moment the new text goes in** can lose those letters. Claude Code gives a plugin no way to check and replace the box in one step. Undo brings back the draft from before the button.
-- **In a narrow window** the bar leaves parts out one by one, the two buttons last. In VS Code and on the phone it takes another line instead.
+- **Frame off, very busy computer.** The bar can disappear for a moment. It comes back by itself, usually within seconds. If the computer stays busy, it keeps trying every half minute. If the bar stays away, turn the `frame` option on.
+- **Typing right as the new text goes in.** You can lose those few letters, and a plugin can't prevent that. Undo brings back the draft from before the button.
+- **In a narrow window** the bar leaves parts out one by one, the two buttons last. In VS Code and on the phone it takes another line instead, and so does the framed bar when the desktop window is very narrow.
 
 ## Privacy and usage
 
