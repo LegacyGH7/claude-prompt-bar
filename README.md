@@ -55,7 +55,7 @@ It has two modes. The first time you press it, it asks which one you want. (The 
 | Waiting time | around 20 seconds in my tests | about the same or a little longer; now and then a minute |
 | Model | your choice | the same one as Standard, until you give it its own. Works best on Fable or Opus. I don't recommend Haiku on `low`: it loses details |
 
-![Choosing the mode. With the frame, Standard, Advanced and a cross take the place of the buttons. Without it, a small panel opens above Master prompt](images/modes.png)
+![Choosing the mode. Without the frame, a small panel opens above Master prompt. With it, Standard, Advanced and a cross take the place of the buttons](images/modes.png)
 
 The mode you pick is remembered. With Standard the button says **Master prompt**, with Advanced it says **Advanced**. To change it:
 
@@ -81,7 +81,7 @@ If your draft gives it nothing to work with ("yes"), it leaves it alone and says
 
 ## Everything else on the bar
 
-![The bar with its frame: the arrow that folds it away, three rings, the cache timer, Fix Text and Master prompt with their Undo arrows, the small arrow for the two modes, and Side chat beside it](images/prompt-bar.png)
+![The bar in both looks. Without the frame: the arrow that folds it away, three rings, the cache timer, Model/Effort, Fix Text and Master prompt with their Undo arrows, the small arrow for the two modes, and Side chat beside it. With the frame: the same bar in a box, without Model/Effort](images/prompt-bar.png)
 
 | On the bar | What it does |
 |---|---|
