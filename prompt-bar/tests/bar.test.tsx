@@ -2,7 +2,7 @@ import { describe, expect, mock, test } from 'claude-code/testing'
 
 import { grew, lost } from '../hooks/fix'
 import { REST_MS, STEPS, TICK_MS } from '../hooks/bar'
-import { BLEED, CARD, card, chips, efforts, fit, hit, layout, LIFT, MODELS, offers, PAD, PALETTES, PANEL, RING, ringRows, ROWS, START, version, WIDER } from '../hooks/float'
+import { BLEED, CARD, card, chips, efforts, fit, hit, JOBS, layout, LIFT, MODELS, offers, PAD, PALETTES, PANEL, RING, ringRows, ROWS, START, TALL, version, WIDER } from '../hooks/float'
 import { cell, CONTEXT, GREEN, left, level, LIMIT, line, RED, ring, share, stretches, YELLOW } from '../hooks/gauge'
 import { ask, clean, isCut, parts, same, SYSTEM } from '../hooks/master'
 import { calm, CALM_TICKS, fell, RETRY_MS, rose, stand } from '../hooks/stand'
@@ -906,11 +906,12 @@ test('the floating Master button can rewrite and undo after an overload', FLOAT,
 function desktopHarness() {
   const handlers: Record<string, (...args: any[]) => any> = {}
   const timers: Array<{ delay: number; run: () => void }> = []
+  const logs: string[] = []
   const on = (name: string, ...args: any[]) => { handlers[args[0]?.component ?? name] = args[args.length - 1] }
   register(on as any, { frame: false, updates: false } as any)
   let now = 0
   const engine = {
-    ui: { invalidate() {}, resolve: () => ({ Box: 'Box', Client: 'Client', Svg: 'Svg', Text: 'Text', Button: 'Button' }) },
+    ui: { invalidate() {}, log(text: string) { logs.push(text) }, resolve: () => ({ Box: 'Box', Client: 'Client', Svg: 'Svg', Text: 'Text', Button: 'Button' }) },
     store: { get: async () => undefined },
     session: { usage: async (): Promise<any> => ({ context: { percent: now % 101 }, rateLimits: [] }) },
     clock: { now: async () => now, after: (delay: number, run: () => void) => timers.push({ delay, run }) },
@@ -921,7 +922,7 @@ function desktopHarness() {
     const beside = await fire('BesidePrompt', { props: BESIDE.props })
     return [Boolean(above), Boolean(beside)]
   }
-  return { engine, timers, fire, render, tick(ms: number) { now += ms } }
+  return { engine, timers, logs, fire, render, tick(ms: number) { now += ms } }
 }
 
 test('90 simulated minutes of changing widths and usage, paired faults and recovery, never the framed bar', async () => {
@@ -1001,6 +1002,8 @@ test('a computer that stays busy never shows the framed bar: the frameless one i
       timer.run()
       expect(await h.render(90)).toEqual([false, true])
     }
+    // Said once, not at every fault.
+    expect(h.logs.filter(line => line.startsWith('The app keeps dropping the bar')).length).toBe(1)
   } finally {
     rose()
     stand.faults = 0
@@ -1089,7 +1092,7 @@ test('the shared desktop rewrite path respects both saved choices', async () => 
     ui: { invalidate() {}, toast() {}, log() {} },
     session: { messages: async () => [] },
   } as unknown as Parameters<typeof rewrite>[0]
-  const defaults = { fix: { model: 'haiku', effort: 'low' }, master: { model: 'haiku', effort: 'low' } }
+  const defaults = { fix: { model: 'haiku', effort: 'low' }, master: { model: 'haiku', effort: 'low' }, advanced: { model: 'same', effort: 'same' } }
   await rewrite(engine, 'desktop', 'fix', defaults, true)
   expect(calls[0]).toMatchObject({ model: 'claude-sonnet-5-6', effort: 'medium' })
   expect(draft).toBe('The page.')
@@ -1158,7 +1161,7 @@ describe('the floating bar lays itself out in cells', () => {
     master: { long: 'Master prompt', short: 'Master' },
     lit: null,
     update: null,
-    chooser: { isOpen: false, fix: { model: 'claude-opus-5-6', effort: 'low' }, master: { model: 'claude-fable-5-2', effort: 'medium' } },
+    chooser: { isOpen: false, fix: { model: 'claude-opus-5-6', effort: 'low' }, master: { model: 'claude-fable-5-2', effort: 'medium' }, advanced: { model: 'claude-fable-5-2', effort: 'medium' } },
     tone: 'dark',
     ...over,
   }) as any
@@ -1276,20 +1279,23 @@ describe('the floating bar lays itself out in cells', () => {
     expect(kinds.indexOf('chooser')).toBe(kinds.indexOf('undo-fix') - 1)
   })
 
-  test('the panel is two thin rows: models, efforts, and Dark over Light at the right, the chosen ones marked', () => {
-    const panel = chips({ isOpen: true, fix: { model: 'claude-opus-5-6', effort: 'low' }, master: { model: 'claude-fable-5-2', effort: 'medium' } })
-    expect(panel.names.map(one => one.label)).toEqual(['Fix', 'Master'])
-    expect(panel.chips.filter(one => one.isChosen).map(one => one.id)).toEqual(['pick:fix:model:opus', 'pick:fix:effort:low', 'pick:look:tone:dark', 'pick:master:model:claude-fable-5-2', 'pick:master:effort:medium'])
+  test('the panel is three thin rows: models, efforts, and Dark over Light at the right, the chosen ones marked', () => {
+    const panel = chips({ isOpen: true, fix: { model: 'claude-opus-5-6', effort: 'low' }, master: { model: 'claude-fable-5-2', effort: 'medium' }, advanced: { model: 'claude-fable-5-2', effort: 'medium' } })
+    expect(panel.names.map(one => one.label)).toEqual(['Fix', 'Master', 'Advanced'])
+    expect(panel.chips.filter(one => one.isChosen).map(one => one.id)).toEqual(['pick:fix:model:opus', 'pick:fix:effort:low', 'pick:look:tone:dark', 'pick:master:model:fable', 'pick:master:effort:medium', 'pick:advanced:model:fable', 'pick:advanced:effort:medium'])
     const [first, second] = panel.dividers as [number, number]
     panel.names.forEach((name, i) => {
       const row = panel.chips.filter(one => one.y === name.y)
-      expect(row.length).toBe(10)
+      // The bar has two looks, so the third row ends with its efforts.
+      expect(row.length).toBe(i < 2 ? 10 : 9)
       row.forEach((one, at) => at > 0 && expect(one.x).toBeGreaterThanOrEqual(row[at - 1]!.x + row[at - 1]!.width))
-      expect(row[9]!.x + row[9]!.width).toBeLessThanOrEqual(panel.width)
+      expect(row.at(-1)!.x + row.at(-1)!.width).toBeLessThanOrEqual(panel.width)
+      expect(name.y + PANEL.row).toBeLessThanOrEqual(TALL.height)
       // One line stands between the models and the efforts, one between the efforts and the colors, clear of the chips.
       expect(first).toBeGreaterThan(row[3]!.x + row[3]!.width)
       expect(first + PANEL.line).toBeLessThan(row[4]!.x)
       expect(second).toBeGreaterThan(row[8]!.x + row[8]!.width)
+      if (i === 2) return
       expect(second + PANEL.line).toBeLessThan(row[9]!.x)
       // The bar's colors end each row: Dark over Light, one under the other.
       expect(row[9]!.label).toBe(i === 0 ? 'Dark' : 'Light')
@@ -1297,10 +1303,10 @@ describe('the floating bar lays itself out in cells', () => {
     const [dark, light] = panel.chips.filter(one => one.id.startsWith('pick:look'))
     expect(dark!.x).toBe(light!.x)
     expect(dark!.width).toBe(light!.width)
-    expect(chips({ isOpen: true, fix: { model: 'opus', effort: 'low' }, master: { model: 'opus', effort: 'low' } }, 'light').chips.filter(one => one.isChosen).map(one => one.label)).toContain('Light')
-    // Half the height it had: two thin rows and no third.
-    expect(PANEL.height).toBeLessThan(3)
-    expect(PANEL.height).toBeLessThanOrEqual(PANEL.rows)
+    expect(chips({ isOpen: true, fix: { model: 'opus', effort: 'low' }, master: { model: 'opus', effort: 'low' }, advanced: { model: 'opus', effort: 'low' } }, 'light').chips.filter(one => one.isChosen).map(one => one.label)).toContain('Light')
+    // Thin rows: three of them stay under what two used to take.
+    expect(TALL.height).toBeLessThan(4.1)
+    expect(TALL.height).toBeLessThanOrEqual(TALL.rows)
   })
 
   test('folded, only the arrow is left, with the update beside it', () => {
@@ -1332,7 +1338,7 @@ test('the chooser opens a panel above the bar, its chips set each button\'s mode
     await ui.advance(TICK_MS * (STEPS + 3))
   }
   const at = (id: string) => middle(pieces, id)
-  expect((await bar()).props.props.chooser).toEqual({ isOpen: false, fix: { model: 'claude-opus-5-6', effort: 'low' }, master: { model: 'claude-fable-5-2', effort: 'medium' } })
+  expect((await bar()).props.props.chooser).toEqual({ isOpen: false, fix: { model: 'claude-opus-5-6', effort: 'low' }, master: { model: 'claude-fable-5-2', effort: 'medium' }, advanced: { model: 'claude-fable-5-2', effort: 'medium' } })
   expect((await bar()).props.height).toBe(ROWS)
 
   // Open: the bar's region grows upward by the panel's rows, and the bar itself stays at the bottom.
@@ -1340,7 +1346,7 @@ test('the chooser opens a panel above the bar, its chips set each button\'s mode
   expect((await bar()).props.props.chooser.isOpen).toBe(true)
   expect((await bar()).props.height).toBe(ROWS + LIFT)
   const grown = ((await ui.findAll({ type: 'Box', in: 'bar' })) as any[]).find(one => one.key === 'panel')
-  expect(grown.props.height).toBe(PANEL.height)
+  expect(grown.props.height).toBe(TALL.height)
 
   // A chip is pressed where the panel shows it: over the bar's right end.
   const panel = chips((await bar()).props.props.chooser)
@@ -1351,7 +1357,7 @@ test('the chooser opens a panel above the bar, its chips set each button\'s mode
   await chip('pick:fix:model:haiku')
   await chip('pick:fix:effort:high')
   await chip('pick:master:model:sonnet')
-  expect((await bar()).props.props.chooser).toEqual({ isOpen: true, fix: { model: 'haiku', effort: 'high' }, master: { model: 'sonnet', effort: 'medium' } })
+  expect((await bar()).props.props.chooser).toEqual({ isOpen: true, fix: { model: 'haiku', effort: 'high' }, master: { model: 'sonnet', effort: 'medium' }, advanced: { model: 'sonnet', effort: 'medium' } })
 
   // The bar's colors are chosen in the same panel, since the app does not say which look it is in.
   expect((await bar()).props.props.tone).toBe('dark')
@@ -1369,7 +1375,7 @@ test('the chooser opens a panel above the bar, its chips set each button\'s mode
   await ui.pointer({ type: 'up', ...{ x: at('chooser').x, y: at('chooser').y + LIFT }, button: 'left', in: 'bar' })
   await ui.advance(TICK_MS * 2)
   const shrinking = ((await ui.findAll({ type: 'Box', in: 'bar' })) as any[]).find(one => one.key === 'panel')
-  expect(shrinking.props.height).toBeLessThan(PANEL.height)
+  expect(shrinking.props.height).toBeLessThan(TALL.height)
   expect(shrinking.props.height).toBeGreaterThan(0)
   await ui.advance(TICK_MS * (STEPS + 3))
   expect((await bar()).props.props.chooser.isOpen).toBe(false)
@@ -1378,7 +1384,7 @@ test('the chooser opens a panel above the bar, its chips set each button\'s mode
 })
 
 describe('each family has its versions, and each model its own reasoning levels', () => {
-  const chooser = (fix: string, master = 'claude-fable-5-2') => ({ isOpen: true, fix: { model: fix, effort: 'low' }, master: { model: master, effort: 'medium' } })
+  const chooser = (fix: string, master = 'claude-fable-5-2') => ({ isOpen: true, fix: { model: fix, effort: 'low' }, master: { model: master, effort: 'medium' }, advanced: { model: master, effort: 'medium' } })
 
   test('the chooser offers a family by its name and by each version, and nothing else', () => {
     for (const one of MODELS) {
@@ -1418,7 +1424,7 @@ describe('each family has its versions, and each model its own reasoning levels'
     const label = (panel: typeof newest, id: string) => panel.chips.find(one => one.id === id)!.label
     expect(label(newest, 'pick:fix:model:opus')).toBe('Opus')
     expect(label(kept, 'pick:fix:model:opus')).toBe('Opus 4.6')
-    expect(label(kept, 'pick:master:model:claude-fable-5-2')).toBe('Fable 5.2')
+    expect(label(kept, 'pick:master:model:fable')).toBe('Fable 5.2')
     expect(kept.width).toBe(newest.width)
     expect(kept.dividers).toEqual(newest.dividers)
     const levels = (panel: typeof newest) => panel.chips.filter(one => one.id.startsWith('pick:fix:effort'))
@@ -1440,11 +1446,11 @@ describe('each family has its versions, and each model its own reasoning levels'
   test('a card holds Newest and each version, reaches across its chip, and stays inside the panel', () => {
     const state = chooser('claude-opus-5-6')
     const panel = chips(state)
-    for (const job of ['fix', 'master'] as const) {
+    for (const job of JOBS) {
       for (const one of MODELS) {
         const shown = card(state, { job, family: one.name }, panel)!
         const labels = shown.chips.map(each => each.label)
-        expect(labels).toEqual(one.name === 'Fable' ? ['5.2', '5.1', '5'] : ['Newest', ...one.versions.map(each => each.label)])
+        expect(labels).toEqual(['Newest', ...one.versions.map(each => each.label)])
         expect(shown.x).toBeGreaterThanOrEqual(0)
         expect(shown.x + shown.width).toBeLessThanOrEqual(panel.width)
         expect(shown.x).toBeLessThanOrEqual(shown.anchor.x)
@@ -1456,8 +1462,8 @@ describe('each family has its versions, and each model its own reasoning levels'
           expect(each.y).toBeGreaterThanOrEqual(shown.y)
           expect(each.y + PANEL.row).toBeLessThanOrEqual(shown.y + shown.height)
         })
-        // It stands in the row over its chip: on the panel's top edge, or on Fix Text's row.
-        expect(shown.y + shown.height).toBeLessThanOrEqual(shown.anchor.y)
+        // It stands in the row over its chip: on the panel's top edge, or on the row above its own.
+        expect(shown.y + shown.height).toBeLessThanOrEqual(shown.anchor.y + 1e-9)
         expect(shown.y).toBe(job === 'fix' ? -CARD.height : Math.round((shown.anchor.y - CARD.height) * 100) / 100)
         expect(-shown.y).toBeLessThanOrEqual(CARD.rows)
       }

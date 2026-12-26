@@ -1,6 +1,6 @@
 {
   "name": "prompt-bar",
-  "version": "0.9.6",
+  "version": "0.9.7",
   "engines": {
     "claude-code": ">=2.1.333"
   },
@@ -14,9 +14,10 @@
     "model": {
       "type": "string",
       "title": "Master prompt model",
-      "description": "The model that rewrites your draft when you press Master prompt, Standard or Advanced: Fable 5.2 unless you choose another. opus, sonnet and haiku follow the newest of each; a claude- name keeps that one version. With the frame off, a choice made in Model/Effort goes before this until you change this option.",
+      "description": "The model that rewrites your draft when you press Master prompt: Fable 5.2 unless you choose another. Advanced uses it too, unless it has its own below. fable, opus, sonnet and haiku follow the newest of each; a claude- name keeps that one version. With the frame off, a choice made in Model/Effort goes before this until you change this option.",
       "default": "claude-fable-5-2",
       "options": [
+        "fable",
         "opus",
         "sonnet",
         "haiku",
@@ -50,12 +51,55 @@
         "max"
       ]
     },
+    "advancedModel": {
+      "type": "string",
+      "title": "Advanced model",
+      "description": "The model for Master prompt's Advanced mode. same: the one Master prompt uses. With the frame off, a choice made in Model/Effort goes before this until you change this option.",
+      "default": "same",
+      "options": [
+        "same",
+        "fable",
+        "opus",
+        "sonnet",
+        "haiku",
+        "claude-fable-5-2",
+        "claude-fable-5-1",
+        "claude-fable-5",
+        "claude-opus-5-6",
+        "claude-opus-5-5",
+        "claude-opus-5",
+        "claude-opus-4-8",
+        "claude-opus-4-7",
+        "claude-opus-4-6",
+        "claude-sonnet-5-6",
+        "claude-sonnet-5-5",
+        "claude-sonnet-5",
+        "claude-sonnet-4-6",
+        "claude-haiku-5-5",
+        "claude-haiku-4-5"
+      ]
+    },
+    "advancedEffort": {
+      "type": "string",
+      "title": "Advanced reasoning",
+      "description": "How hard the Advanced model thinks. same: as hard as Master prompt. With the frame off, a choice made in Model/Effort goes before this until you change this option.",
+      "default": "same",
+      "options": [
+        "same",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
     "fixModel": {
       "type": "string",
       "title": "Fix Text model",
       "description": "The model that corrects your draft when you press Fix Text: Opus 5.6 unless you choose another. Sonnet or Haiku uses less of your limits. With the frame off, a choice made in Model/Effort goes before this until you change this option.",
       "default": "claude-opus-5-6",
       "options": [
+        "fable",
         "opus",
         "sonnet",
         "haiku",

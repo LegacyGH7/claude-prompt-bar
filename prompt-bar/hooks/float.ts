@@ -161,7 +161,7 @@ export type Room = { long: number; short: number }
  * The app tells a plugin neither which versions there are nor what each takes, so both are written here.
  */
 export const MODELS = [
-  { name: 'Fable', id: 'claude-fable-5-2', versions: [v('5.2', 'claude-fable-5-2'), v('5.1', 'claude-fable-5-1'), v('5', 'claude-fable-5')] },
+  { name: 'Fable', id: 'fable', versions: [v('5.2', 'claude-fable-5-2'), v('5.1', 'claude-fable-5-1'), v('5', 'claude-fable-5')] },
   { name: 'Opus', id: 'opus', versions: [v('5.6', 'claude-opus-5-6'), v('5.5', 'claude-opus-5-5'), v('5', 'claude-opus-5'), v('4.8', 'claude-opus-4-8'), v('4.7', 'claude-opus-4-7'), v('4.6', 'claude-opus-4-6')] },
   { name: 'Sonnet', id: 'sonnet', versions: [v('5.6', 'claude-sonnet-5-6'), v('5.5', 'claude-sonnet-5-5'), v('5', 'claude-sonnet-5'), v('4.6', 'claude-sonnet-4-6')] },
   { name: 'Haiku', id: 'haiku', versions: [v('5.5', 'claude-haiku-5-5'), v('4.5', 'claude-haiku-4-5')] },
@@ -211,25 +211,37 @@ export function fit(effort: string, model: string): string {
 }
 
 export type Choice = { model: string; effort: string }
+/** The rows of the chooser: Fix Text, Master prompt as Standard writes it, and Advanced. */
+export const JOBS = ['fix', 'master', 'advanced'] as const
+export type Row = (typeof JOBS)[number]
+/** What Advanced's own options say until they are changed: it uses what Master prompt is set to. */
+export const SAME = 'same'
 /** `isLow`: the app gives the panel its rows but none over it, so Fix Text's row shows no card of versions. */
-export type Chooser = { isOpen: boolean; fix: Choice; master: Choice; isLow?: boolean }
+export type Chooser = { isOpen: boolean; isLow?: boolean } & Record<Row, Choice>
 
 /**
- * The chooser's panel, which opens above the bar's right end: a thin row for Fix Text and one for Master prompt,
- * each with its models and its efforts, and at their right end the bar's own colors, Dark over Light.
+ * The chooser's panel, which opens above the bar's right end: a thin row each for Fix Text, Master prompt
+ * and Advanced, with its models and its efforts, and at their right end the bar's own colors, Dark over Light.
+ * `rows` and `height` are the smaller panel's, of the two modes: this one is a row taller, see TALL.
  * `version` is the room every family keeps beside its name for a version, chosen or not: a pick that names a
  * version or drops one moves no other chip, so a second click in the same place never lands on another model.
  */
-export const PANEL = { rows: 3.1, height: 2.8, row: 1.1, pad: 0.25, between: 0.1, name: 7, chip: 1.2, gap: 0.2, line: 0.28, version: 4 }
+export const PANEL = { rows: 3.1, height: 2.8, row: 1.1, pad: 0.25, between: 0.1, name: 8.4, chip: 1.1, gap: 0.2, line: 0.28, version: 4 }
+/** The chooser's panel: the rows it takes over the bar, and its own height. */
+export const TALL = { rows: 4.25, height: 4 } // with a card over it and the bar under it, nine rows
 /** The card of a family's versions: the room kept for it over the panel, and its own height. */
 export const CARD = { rows: 1.5, height: 1.3, pad: 0.3 }
 /** What the bar's region grows by while the chooser is open: the panel, and the room for a card over it. */
-export const LIFT = PANEL.rows + CARD.rows
+export const LIFT = TALL.rows + CARD.rows
 /** The rows the open chooser takes over the bar: without room for a card, the panel alone. */
-export const lift = (chooser: Chooser) => (chooser.isLow ? PANEL.rows : LIFT)
+export const lift = (chooser: Chooser) => (chooser.isLow ? TALL.rows : LIFT)
 export type Chip = { id: string; x: number; y: number; width: number; label: string; isChosen: boolean; isOff?: boolean; says?: string }
 
-const MODEL_START = 0.8 + PANEL.name
+/** Where the first family stands, after the names of the rows. */
+export const MODEL_START = round(0.8 + PANEL.name)
+const NAMES: Record<Row, string> = { fix: 'Fix', master: 'Master', advanced: 'Advanced' }
+/** Where a row of the chooser starts, down from the panel's own top. */
+const rowTop = (job: Row) => round(PANEL.pad + JOBS.indexOf(job) * (PANEL.row + PANEL.between))
 /** What one family takes of a row: its name, the room for a version, and the gap to the next. */
 const slot = (name: string) => name.length + PANEL.version + PANEL.chip + PANEL.gap
 const EFFORT_DIVIDER = MODEL_START + MODELS.reduce((sum, one) => sum + slot(one.name), 0)
@@ -241,9 +253,9 @@ export function chips(chooser: Chooser, tone: Tone = 'dark'): { chips: Chip[]; w
   const all: Chip[] = []
   const names: { label: string; y: number }[] = []
   const dividers = [round(EFFORT_DIVIDER + 0.3), round(LOOK_DIVIDER + 0.3)]
-  ;(['fix', 'master'] as const).forEach((job, i) => {
-    const y = PANEL.pad + i * (PANEL.row + PANEL.between)
-    names.push({ label: job === 'fix' ? 'Fix' : 'Master', y })
+  JOBS.forEach((job, i) => {
+    const y = rowTop(job)
+    names.push({ label: NAMES[job], y })
     let x = MODEL_START
     for (const one of MODELS) {
       const isChosen = family(chooser[job].model) === one.name
@@ -262,19 +274,20 @@ export function chips(chooser: Chooser, tone: Tone = 'dark'): { chips: Chip[]; w
     }
     x = LOOK_DIVIDER + 1.1
     // The app does not say which of its two looks it is in, so the person says here which one the bar stands on.
-    const look = i === 0 ? 'dark' : 'light'
+    const look = (['dark', 'light'] as const)[i]
+    if (look === undefined) return
     all.push({ id: `pick:look:tone:${look}`, x: round(x), y, width: 5 + PANEL.chip, label: look === 'dark' ? 'Dark' : 'Light', isChosen: tone === look })
   })
 
   return { chips: all, width: PANEL_WIDTH, names, dividers }
 }
 
-export type Hover = { job: 'fix' | 'master'; family: string }
+export type Hover = { job: Row; family: string }
 export type Card = Hover & { x: number; y: number; width: number; height: number; chips: Chip[]; anchor: Chip }
 
 /**
  * The card of one family's versions, counted from the panel's own corner as the chips are. It stands in the row
- * over the chip the pointer rests on: over the panel for Fix Text's row, and on Fix Text's row for Master prompt's.
+ * over the chip the pointer rests on: over the panel for Fix Text's row, and on the row above for the other two.
  * It reaches across its chip, so the pointer goes from the chip straight up onto it.
  */
 export function card(chooser: Chooser, hover: Hover | undefined, panel: { chips: Chip[]; width: number }): Card | undefined {
@@ -282,12 +295,12 @@ export function card(chooser: Chooser, hover: Hover | undefined, panel: { chips:
   if (hover === undefined || one === undefined) return undefined
   const anchor = panel.chips.find(each => each.id === `pick:${hover.job}:model:${one.id}`)
   if (anchor === undefined) return undefined
-  // "Newest" is the family's own name, where that is not itself one version.
-  const entries = [...(one.versions.some(each => each.id === one.id) ? [] : [{ label: 'Newest', id: one.id as string }]), ...one.versions]
+  // "Newest" is the family's own name.
+  const entries: { label: string; id: string }[] = [{ label: 'Newest', id: one.id }, ...one.versions]
   const inner = entries.reduce((sum, each) => sum + each.label.length + PANEL.chip, 0) + PANEL.gap * (entries.length - 1)
   const width = round(inner + CARD.pad * 2)
   // On the first row the name box already occupies the space before MODEL_START.
-  const x = round(Math.max(hover.job === 'master' ? MODEL_START : 0.4, Math.min(anchor.x - CARD.pad, panel.width - 0.4 - width)))
+  const x = round(Math.max(hover.job === 'fix' ? 0.4 : MODEL_START, Math.min(anchor.x - CARD.pad, panel.width - 0.4 - width)))
   const y = round(hover.job === 'fix' ? -CARD.height : anchor.y - CARD.height)
   const top = round(y + (CARD.height - PANEL.row) / 2)
   let at = x + CARD.pad

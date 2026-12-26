@@ -468,10 +468,10 @@ test('the terminal gets each line of a note or a shown rewrite as an entry of it
   const picks = { model: 'claude-opus-5-6', effort: 'medium' } as const
   for (const surface of ['terminal', 'desktop'] as const) {
     const { w, engine } = desktop()
-    const press = () => rewrite(engine, surface, 'master', { fix: picks, master: picks } as any, false)
+    const press = () => rewrite(engine, surface, 'master', { fix: picks, master: picks, advanced: picks } as any, false)
     w.answer = async () => ({ ...good, text: '<notes>1. First.\n\n2. Second.</notes><prompt>Improve this page.</prompt>' })
     await press()
-    expect(w.logs).toEqual(surface === 'terminal' ? ['How a pro would take this:', '1. First.', '2. Second.'] : ['How a pro would take this:\n1. First.\n\n2. Second.'])
+    expect(w.logs).toEqual(surface === 'terminal' ? ['How a pro would take this (for you only, not sent):', '1. First.', '2. Second.'] : ['How a pro would take this (for you only, not sent):\n1. First.\n\n2. Second.'])
     w.logs.length = 0
     w.now += 1000 // sooner it would be a double click
     w.draft = 'improve page'

@@ -1,18 +1,14 @@
 # Prompt Bar for Claude Code
 
-![A messy prompt is typed and Fix Text turns it into a clean list. Undo brings the words back. Model/Effort opens a panel: resting on Opus shows its versions and 4.6 is picked, a reasoning level is set, and the bar is switched to Light and back to Dark](images/demo.gif)
+![A messy prompt is typed and Fix Text turns it into a clean list. Undo brings the words back. The arrow on Master prompt offers Standard and Advanced; Advanced writes a full brief that keeps "don't change the colors". Model/Effort opens a panel with a model and a reasoning level for Fix Text, Master prompt and Advanced](images/demo.gif)
 
 I type fast and my prompts come out messy, so I made a bar that sits above the prompt box in Claude Code. One button cleans up what you typed, another turns it into a much better prompt. The bar also shows how much of your usage is gone.
 
 The buttons only change the text in the box. You read it and press Enter yourself.
 
-With sound, 33 seconds:
+[Watch it with sound](images/demo.mp4) (39 seconds). The texts are real answers from the two buttons. The waiting time is cut.
 
-https://github.com/user-attachments/assets/8256c224-70a3-4ea4-a409-550b1ecfbba1
-
-[Watch it on TikTok](https://www.tiktok.com/@randomaimods/video/7722746039341550900)
-
-The video shows the desktop app with the `frame` option off, before Master prompt had its two modes. A fresh install has the frame on: the same buttons in a framed bar, without the Model/Effort panel. [Options](#options) says how to switch.
+The demo shows the desktop app with the `frame` option off. A fresh install has the frame on: the same buttons in a framed bar, without the Model/Effort panel. [Options](#options) says how to switch. There is also an [older video on TikTok](https://www.tiktok.com/@randomaimods/video/7722746039341550900), from before the two modes.
 
 ## Install
 
@@ -51,45 +47,48 @@ It has two modes. The first time you press it, it asks which one you want. (The 
 | What you get | a short, clear prompt | a full brief, written the way an expert in that field would ask for it, often about twice as long |
 | Good for | everyday requests and small fixes | big jobs, long drafts, and work outside your own field |
 | Waiting time | around 20 seconds in my tests | about the same or a little longer; now and then a minute |
-| Model | your choice | works best on Fable or Opus. I don't recommend Haiku on `low`: it loses details |
+| Model | your choice | the same one as Standard, until you give it its own. Works best on Fable or Opus. I don't recommend Haiku on `low`: it loses details |
 
-The mode you pick is remembered, and its name is on the button. To change it:
+![Choosing the mode. With the frame, Standard, Advanced and a cross take the place of the buttons. Without it, a small panel opens above Master prompt](images/modes.png)
+
+The mode you pick is remembered. With Standard the button says **Master prompt**, with Advanced it says **Advanced**. To change it:
 
 | Where | How |
 |---|---|
 | Desktop app, frame off | click the arrow at the right end of the Master prompt button |
-| Desktop app with the frame, VS Code, phone | click the small arrow to the right of Master prompt. The buttons change into **Standard**, **Advanced** and ✕, which goes back |
+| Desktop app with the frame, VS Code, phone | click the small arrow to the right of Master prompt. The buttons change into **Standard**, **Advanced** and ✕, which goes back. They change back by themselves after ten seconds |
 | Terminal | click `⇄`, or press Ctrl+X, then Tab, then `a` |
 
 Picking a mode with a draft in the box starts the rewrite at once. In the terminal it only switches. No arrow? Make the window a bit wider.
 
-**What you ruled out stays ruled out.** "Brainstorm only" stays a brainstorm, and "ask me before you delete" stays in. If the rewrite forgets a "don't", the bar adds it at the end in your own words. This is tested in English, German, Spanish, French and Arabic. No check catches everything, so read the prompt before you send it.
+Standard also writes a few short notes in the chat: what a pro would think of. They are for you and are not sent.
 
-If your draft gives it nothing to work with ("yes"), it leaves it alone and says why. Press again to rewrite it anyway.
+**What you ruled out stays ruled out.** "Brainstorm only" stays a brainstorm, and "ask me before you delete" stays in. If the rewrite forgets a "don't" or turns it round, the bar adds it at the end in your own words. This is tested in English, German, Spanish, French and Arabic, and works best in English. No check catches everything, so read the prompt before you send it.
+
+If your draft gives it nothing to work with ("yes"), it leaves it alone and says why. Press again and it tries anyway, from what you were just talking about.
 
 ## Changed your mind?
 
 - **Stop**: while a button works it says **■ Stop**. Press it and your draft stays as it is.
-- **Undo**: the arrow to the left of each button brings your old text back, one press at a time, until you send. If you edited the rewrite, Undo leaves your newer text alone.
+- **Undo**: the arrow to the left of each button (the terminal has one `↶`, beside the button you used last) brings your old text back, one press at a time, until you send. If you edited the rewrite, Undo leaves your newer text alone.
 - **You typed while it worked**: your draft stays, and the new text is shown in the chat. In the terminal it also waits behind `↷`: click that, or press Ctrl+X, Tab, `r`, to put it in the box.
 
 ## Everything else on the bar
 
-![The bar with its frame: three rings, the cache timer, Fix Text and Master prompt with their Undo arrows, and Side chat beside it](images/prompt-bar.png)
-
-This picture is from an older version. The fold arrow and the Standard / Advanced arrow came later.
+![The bar with its frame: the arrow that folds it away, three rings, the cache timer, Fix Text and Master prompt with their Undo arrows, the small arrow for the two modes, and Side chat beside it](images/prompt-bar.png)
 
 | On the bar | What it does |
 |---|---|
-| context (ctx when the bar is narrow) | how full the current chat is |
-| 5h and 7d | how much of your usage limits you've used |
-| cache | minutes left before the prompt cache goes cold |
+| context, or ctx | how full the current chat is |
+| 5h and 7d | how much of your 5-hour and 7-day usage limits you've used. An account without these limits loses the two rings after the first answer |
+| spend, or $ | how much of your spending limit you've used, if your account has one. The bar shows two limits at most and leaves out the lowest |
+| cache | Claude keeps your chat ready for a while after each message. This is how many minutes are left. After that it says **cold**, and your next message uses more of your limits |
 | ▾ / ▸ at the left | folds the bar away and brings it back |
 | ↑ Update | shows when there's a new version; one click installs it |
 | Side chat | desktop app only: puts `/btw` before your draft, so it opens in a side chat |
-| Model/Effort | desktop app with the frame off: picks the model and reasoning level of each button |
+| Model/Effort | desktop app with the frame off: picks the model and reasoning level for Fix Text, Master prompt and Advanced. Advanced goes with Master prompt until you pick something in its own row. In a smaller window it is just **≡**, and in a narrow one it is left out |
 
-The rings are green up to 50%, yellow above that, and red from 80%.
+The rings are green up to 50%, yellow above that, and red from 80%. A dash (–) means there is no number yet: it comes with the first answer.
 
 ## Options
 
@@ -98,19 +97,22 @@ You never have to set any of these.
 | Option | What it does | Default |
 |---|---|---|
 | `fixModel` | the model for Fix Text | Opus 5.6 |
-| `model` | the model for Master prompt, in both modes | Fable 5.2 |
+| `model` | the model for Master prompt | Fable 5.2 |
 | `effort` | how hard the Master prompt model thinks, `low` to `max`. Higher is slower and uses more of your limits | `medium` |
+| `advancedModel` | a model of its own for Advanced | `same` as Master prompt |
+| `advancedEffort` | a reasoning level of its own for Advanced | `same` as Master prompt |
 | `updates` | look for a new version once a day | on |
-| `frame` | the frame around the bar in the desktop app. Off gives the bar from the video | on |
+| `frame` | the frame around the bar in the desktop app. Off gives the floating bar with **Model/Effort** | on |
 | `look` | `dark` or `light`, for the bar without a frame | `dark` |
 
 - **In the terminal:** start Claude Code and type `/plugin configure prompt-bar@prompt-bar-share`. The desktop app on the same computer uses the same options; start a new chat there to see the change.
 - **In VS Code:** type `/plugins` and click the gear beside prompt-bar.
-- **While installing:** add `--config frame=false` to the install command, one `--config` for each option.
+- **In the desktop app, without a terminal:** ask Claude in a local chat: "In ~/.claude/settings.json, under pluginConfigs, prompt-bar@prompt-bar-share, options, set frame to false. Change nothing else." Any option in the table works the same way. Then start a new chat.
+- **With one command, while installing or later:** `claude plugin install prompt-bar --marketplace LegacyGH7/claude-prompt-bar --config frame=false`, one `--config` for each option. Then start a new chat.
 
-With the frame off you can also use the **Model/Effort** button. If you set a model both there and in the options, the one you changed last counts. A choice made in a chat that was open before you changed the option does not carry over to new chats.
+With the frame off you can also use the **Model/Effort** button. If you set a model both there and in the options, the one you changed last counts. The button only counts for the bar without a frame: the terminal, VS Code, the phone and the framed bar always use the options above. A choice made in a chat that was open before you changed the option does not carry over to new chats.
 
-Your plan decides which models you can use. One you can't use says so, and your draft stays.
+Your plan decides which models you can use. One you can't use says so, and your draft stays. The two versions in the table stay as they are. To follow the newest one, set `fixModel`, `model` or `advancedModel` to `fable`, `opus`, `sonnet` or `haiku`; for one exact version, use a name such as `claude-opus-5-6`.
 
 ## Update
 
@@ -128,14 +130,24 @@ What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 <details>
 <summary>Go back to an older version</summary>
 
-Install it from its tag, here 0.9.5:
+Install it from its tag, here 0.9.6:
 
 ```
 claude plugin uninstall prompt-bar@prompt-bar-share
 claude plugin marketplace remove prompt-bar-share
-git clone --branch v0.9.5 https://github.com/LegacyGH7/claude-prompt-bar prompt-bar-0.9.5
-claude plugin marketplace add ./prompt-bar-0.9.5
+git clone --branch v0.9.6 https://github.com/LegacyGH7/claude-prompt-bar prompt-bar-0.9.6
+claude plugin marketplace add ./prompt-bar-0.9.6
 claude plugin install prompt-bar@prompt-bar-share
+```
+
+Then restart Claude Code. This needs git, the downloaded folder has to stay where it is, and your options go back to their defaults.
+
+The older version will show **↑ Update**, but that button can't work from this folder. To come back to the newest version, run these and restart:
+
+```
+claude plugin uninstall prompt-bar@prompt-bar-share
+claude plugin marketplace remove prompt-bar-share
+claude plugin install prompt-bar --marketplace LegacyGH7/claude-prompt-bar
 ```
 
 </details>
@@ -155,22 +167,22 @@ claude plugin install prompt-bar@prompt-bar-share
 
 - **The bar is gone while you write a long draft in the terminal.** Some terminals show Claude Code inline, as part of the normal scrolling text. There, a draft taller than the window pushes the bar up out of view, and a plugin can't change that. It's back when the draft is shorter. Typing `/tui fullscreen` in Claude Code switches to its full-screen view, where the bar stays in sight.
 - **Pasted text.** A long paste shows up as `[Pasted text #1 +26 lines]`, and that mark is all the buttons can read. They work on the words around it and leave the paste as it is. Paste the same text again to unfold it.
-- **Frame off, very busy computer.** The app can drop the bar's drawing for a moment. The bar comes back by itself within seconds, half a minute at most. If you turned the frame off, the framed bar never takes its place.
+- **Frame off, very busy computer.** The app can drop the bar's drawing for a moment. It comes back by itself, usually within seconds. While the computer stays busy it is tried again every half minute. The framed bar never takes its place. If the bar stays away, turn the `frame` option on.
 - **Typing in the very moment the new text goes in** can lose those letters. Claude Code gives a plugin no way to check and replace the box in one step. Undo brings back the draft from before the button.
-- **In a narrow window** the bar leaves parts out one by one, the two buttons last.
+- **In a narrow window** the bar leaves parts out one by one, the two buttons last. In VS Code and on the phone it takes another line instead.
 
 ## Privacy and usage
 
 Fix Text and Master prompt run on your own Claude plan, and only when you press them. Fix Text sends Claude your draft. Master prompt also sends up to six recent messages of the chat.
 
-Once a day the bar asks GitHub whether there is a new version. Nothing about you or your chats goes with it. The `updates` option turns that off.
+Once a day the bar asks GitHub whether there is a new version. If GitHub does not answer, it tries again at your next chat or within the hour. Nothing about you or your chats goes with it. The `updates` option turns that off.
 
 ## If something goes wrong
 
-- **No bar?** Restart Claude Code, or update it. If you see only a small ▸, the bar is folded: click it.
-- **"Your draft was left as it is"?** The new text would have changed something of yours, so it was not used. Read it in the chat, or press again for another try.
-- **A number in the message?** 429 means you reached a usage limit: wait for it to reset. 403 or 404 means the chosen model isn't available to you: pick another one. 401 means you need to sign in to Claude again.
-- **Too slow?** Set `effort` to `low`, or pick a quicker model such as Sonnet.
+- **No bar?** Restart Claude Code, or update it if it is older than 2.1.333. If the bar went missing after Claude Code updated itself, update the bar by hand with the two commands under [Update](#update). Still nothing? [Open an issue](https://github.com/LegacyGH7/claude-prompt-bar/issues) with your Claude Code version. If you see only a small ▸, the bar is folded: click it.
+- **"Your draft was left as it is"?** The message says why. Most often the new text would have changed something of yours, so it was not used: read it in the chat, or press again for another try. In the terminal, `↷` puts Fix Text's version in the box if you want it after all.
+- **A number in the message?** 429 means you reached a usage limit: wait for it to reset. 403 or 404 means the chosen model isn't available to you: pick another one ([Options](#options)), then start a new chat. 401 means you need to sign in to Claude again.
+- **Too slow?** Set `effort` (or `advancedEffort`) to `low`, or pick a quicker model such as Sonnet.
 
 Found a bug or want something added? [Open an issue](https://github.com/LegacyGH7/claude-prompt-bar/issues). Say where you use the bar and what it said. Leave private text out of it.
 

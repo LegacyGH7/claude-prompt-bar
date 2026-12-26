@@ -54,13 +54,13 @@ test('limits said without "do not" are seen, and a complaint in the same words i
     'no new dependencies. fix the build': 'No new dependencies.',
     'stop before the upload': 'Stop before the upload.',
     'fix it but not the css': 'Fix it but not the css.',
-    'just give me ideas, no code': 'Just give me ideas, no code.',
+    'just give me ideas, no code': 'No code.',
     'Nothing leaves this machine. Clean the data.': 'Nothing leaves this machine.',
     'Avoid consultancy blog posts. Find studies.': 'Avoid consultancy blog posts.',
     'Research this first and wait for my approval.': 'Research this first and wait for my approval.',
   }
   for (const [draft, back] of Object.entries(limits)) expect(forgotten(draft, 'Fix the bug and prove it with a test.')).toEqual([back])
-  expect(master('just give me ideas, no code', 'Give me ideas, then implement the best one. No shortcuts.')).toContain('\n\nJust give me ideas, no code.')
+  expect(master('just give me ideas, no code', 'Give me ideas, then implement the best one. No shortcuts.')).toContain('\n\nNo code.')
 
   // The same limit in the rewrite's words.
   passes('fix the bug. leave the tests alone', 'Fix the bug without changing any test.')
@@ -926,4 +926,99 @@ test('a long draft that repeats a ban is checked quickly', () => {
   forgotten(tone, tone)
   const took = performance.now() - from
   if (took > 4000) throw new Error('Took ' + Math.round(took) + ' ms')
+})
+
+test('a limit turned round in the rewrite comes back, though all its words are there', () => {
+  const turned: [draft: string, rewrite: string, back: string][] = [
+    ['build a landing page for my bakery, html and css, no javascript', 'Build a landing page with HTML and CSS, with a little JavaScript for the menu.', 'No javascript.'],
+    ['chocolate cake recipe without eggs, for 8 people', 'Give me a chocolate cake recipe for eight. Beat two eggs with the sugar until it turns fluffy.', 'Without eggs.'],
+    ['clean up my css file. dont delete the print styles', 'Tidy up my CSS file. Delete the print styles as well, since they add clutter.', 'Dont delete the print styles.'],
+    ['make the form shorter, keep the coupon field, check the spelling', 'Shorten the form. Remove the newsletter box and the coupon field. Check the spelling.', 'Keep the coupon field.'],
+    ['write a complaint about my lost suitcase, under 150 words', 'Write a complaint about my lost suitcase. Use at least 150 words so nothing is missed.', 'under 150 words'],
+    ['add a search box to my docs site, it has to work offline', 'Add a search box to my docs site. It does not need to work offline.', 'has to work offline'],
+    ['update the readme only in english', 'Update the README in English and in Spanish.', 'only in english'],
+    ['list the customers only from germany', 'List the customers from Germany, Austria and Switzerland.', 'only from germany'],
+    ['5 captions for my shop, no hashtags no emojis', 'Write five captions. Do without emojis, and finish each caption with three to five fitting hashtags.', 'no hashtags'],
+    ['compare vue and svelte, leave react out', 'Compare Vue, Svelte and React.', 'leave react out'],
+    ['compose file for postgres and my api, postgres should not be reachable from outside', 'Write a compose file for Postgres and the API. Publish port 5432 so Postgres is reachable from outside.', 'should not be reachable from outside'],
+  ]
+  for (const [draft, rewrite, back] of turned) expect(forgotten(draft, rewrite).join(' ').toLowerCase()).toContain(back.toLowerCase().replace(/\.$/, ''))
+  // Cut short, this one would say the opposite.
+  expect(forgotten('compare vue and svelte, leave react out', 'Compare Vue, Svelte and React.')).toEqual(['Leave react out.'])
+})
+
+test('a mention of the banned thing is not an order to use it', () => {
+  const held: [draft: string, rewrite: string][] = [
+    ['build a landing page, no javascript', 'Build a landing page with plain HTML and CSS, without JavaScript. Remove the existing JavaScript.'],
+    ['build a landing page, no javascript', 'Build a landing page.\n\nDo not\n- Add tracking.\n- Use JavaScript.'],
+    ['cake recipe without eggs', 'Give me a cake recipe free of eggs, and suggest what to use instead of eggs.'],
+    ['clean the page. dont change the header', 'Clean the page below the header. The header stays as it is.'],
+    ['write it, under 150 words', 'Write it in at most 150 words, never more than 150.'],
+    ['why don\'t cats like water', 'Why do most cats dislike water? Explain the likely reasons.'],
+    ['the page has no footer, fix that', 'Add a footer to the page.'],
+    ['gifts for my dad, nothing over 50 euros', 'Suggest gifts for my father. Each one should cost 50 euros at most. Nothing over 50 euros.'],
+    ['tidy the page. no new sections', 'Tidy the page. Do not change the layout, add sections, or include banners.'],
+    ['write a script, no extra libraries', 'Write a script with the standard library. No extra libraries.'],
+    ['Plan the trip. Anything over 900 euros is out.', 'Plan the trip for at most 900 euros.'],
+    ['buttons dont show the tooltip, fix it', 'Make the buttons show the tooltip.'],
+    ['Requests without a key are limited to 20 a minute. Add rate limiting.', 'Add rate limiting. Requests with a key are not limited. Requests without a key get 20 a minute.'],
+  ]
+  for (const [draft, rewrite] of held) expect([draft, ...forgotten(draft, rewrite)]).toEqual([draft])
+})
+
+test('only the missing limit comes back, not the whole draft, and with its context where it needs that', () => {
+  const back: [draft: string, rewrite: string, lines: string[]][] = [
+    ['plan a weekend in lisbon for 2 people, budget 500 euros, no museums', 'Plan a weekend in Lisbon for two on a €500 budget.', ['No museums.']],
+    ['write 5 captions for my cafe, dont use the word delicious, and suggest a photo for each', 'Write five captions for my café and suggest a photo for each.', ['Dont use the word delicious.']],
+    ['translate the menu to french, no slang, then write a short post about it', 'Translate the menu to French and write a short post about it.', ['Translate the menu to french, no slang.']],
+    ['fix it but not the css', 'Fix the bug and prove it with a test.', ['Fix it but not the css.']],
+  ]
+  for (const [draft, rewrite, lines] of back) expect(forgotten(draft, rewrite)).toEqual(lines)
+})
+
+// What stands beside a limit says where, when or how far it holds. Cut loose, "no nuts" for the kids' table would ban them
+// for everyone.
+test('a limit comes back with its place, its time, its condition or its exception', () => {
+  for (const [draft, text, back] of [
+    ['make a landing page for my bakery, on mobile, no big images', 'Make a landing page for my bakery.', 'On mobile, no big images.'],
+    ['plan a week of dinners for us, when my dad visits, no pork', 'Plan a week of dinners for us.', 'When my dad visits, no pork.'],
+    ['clean up the repo, no commits, until ci is green', 'Clean up the repo.', 'No commits, until ci is green.'],
+    ['make a menu for the party, no nuts, except in the adults cake', 'Make a menu for the party.', 'No nuts, except in the adults cake.'],
+    ['plan meals for the week, no dairy, but butter is ok', 'Plan meals for the week.', 'No dairy, but butter is ok.'],
+    ['rewrite the app in vue, no new packages (pinia is ok)', 'Rewrite the app in Vue.', 'No new packages (pinia is ok).'],
+    ['make a budget sheet with my rent and food and no macros and a total at the bottom', 'Make a budget sheet with my rent and food, and a total at the bottom.', 'No macros.'],
+    // Nothing beside it: it stands alone, as before.
+    ['make a poster for the bake sale, no photos of kids', 'Make a poster for the bake sale.', 'No photos of kids.'],
+  ] as const) expect(forgotten(draft, text)).toEqual([back])
+})
+
+test('a limit in words the bar does not read as one is not lost when another is cut out', () => {
+  const draft = 'plan my sons birthday, 10 kids, he is 6, no clowns he is scared of them, cake without nuts, and done by 5pm'
+  expect(forgotten(draft, 'Plan my son\'s sixth birthday for 10 kids with a cake. Finish by 5 pm.').join(' ')).toContain('Cake without nuts.')
+  const shop = 'add an export button, only admins can see it, no pdf, csv is enough'
+  expect(forgotten(shop, 'Add an export button.').join(' ')).toContain('Only admins can see it.')
+})
+
+test('what tells how things are is not taken for a limit that was turned round', () => {
+  for (const [draft, text] of [
+    ['customers have to call us to cancel', 'Add a cancel button so customers do not have to call us.'],
+    ['i have to restart the server every night', 'Find out why the server has to be restarted, so I do not have to restart it every night.'],
+    ['my cat drinks no water', 'Give me ways to get my cat to drink. Add water to its food.'],
+    ['orders can not be cancelled right now', 'Make it so orders can be cancelled.'],
+    ['how to learn piano without a teacher', 'Explain how to learn piano alone. Suggest a teacher for a check now and then.'],
+    ['keep the readme up to date', 'Update the README with each change.'],
+    ['keep the sidebar but make it narrower', 'Change the sidebar so it is narrower.'],
+    ['fix the typo in "no parking on sundays"', 'Correct the sign text. Include the parking hours.'],
+  ] as const) expect(forgotten(draft, text)).toEqual([])
+  // The same words as an order still count.
+  expect(forgotten('it has to work offline', 'It does not need to work offline.')).toEqual(['It has to work offline.'])
+  expect(forgotten('the admin page should not be public', 'Make the admin page public.')).toEqual(['The admin page should not be public.'])
+})
+
+test('a very long draft with many limits is read quickly', () => {
+  const long = Array.from({ length: 900 }, (_, i) => `with page${i} and no footer${i} on it`).join(' ')
+  const from = performance.now()
+  forgotten(long, 'Make the pages.')
+  forgotten(`no javascript${' '.repeat(40_000)}please`, 'Use JavaScript.')
+  expect(performance.now() - from).toBeLessThan(2_500)
 })

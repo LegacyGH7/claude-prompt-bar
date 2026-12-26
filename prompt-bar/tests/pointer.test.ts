@@ -1,13 +1,13 @@
 import { expect, test } from 'claude-code/testing'
 import Bar, { AWAY_MS, REST_MS, STEPS, TICK_MS } from '../hooks/bar'
 import Side, { BUTTON } from '../hooks/side'
-import { CARD, card, chips, type FloatProps, hit, layout, LIFT, PANEL, PANEL_WIDTH, rise, ROWS } from '../hooks/float'
+import { CARD, card, chips, type FloatProps, hit, layout, LIFT, MODEL_START, PANEL, PANEL_WIDTH, rise, ROWS, TALL } from '../hooks/float'
 
 const props = (columns = 115, isOpen = false): FloatProps => ({
   columns, isShut: false, tone: 'dark', gauges: [], cache: { label: 'cache cold', part: 0 },
   fix: { long: 'Fix Text', short: 'Fix' }, master: { long: 'Master prompt', short: 'Master' },
   update: null, lit: null,
-  chooser: { isOpen, fix: { model: 'claude-haiku-4-5', effort: 'low' }, master: { model: 'claude-fable-5-2', effort: 'medium' } },
+  chooser: { isOpen, fix: { model: 'claude-haiku-4-5', effort: 'low' }, master: { model: 'claude-fable-5-2', effort: 'medium' }, advanced: { model: 'claude-fable-5-2', effort: 'medium' } },
 })
 
 // Exercise the clients directly. Posts end here, before any rewrite or store operation.
@@ -145,20 +145,64 @@ test('partially covered Fix chips have no clickable tails under the Master card'
   for (let i = 0; i < STEPS; i++) h.tick()
   const panel = chips(p.chooser)
   const left = p.columns - panel.width
-  const anchor = panel.chips.find(a => a.id === 'pick:master:model:sonnet')!
+  // A chip of Fix Text's row that a card of the row under it covers in part: its tail still shows beside the card.
+  const cut = ['Fable', 'Opus', 'Sonnet', 'Haiku'].flatMap(family => {
+    const shown = card(p.chooser, { job: 'master', family }, panel)!
+    const end = shown.x + shown.width
+    return panel.chips.filter(a => a.y === PANEL.pad && a.isOff !== true && a.x < end && a.x + a.width > end + 0.1).map(tail => ({ family, end, tail }))
+  })
+  expect(cut.length).toBeGreaterThan(0)
+  const { family, end, tail } = cut[0]!
+  const anchor = panel.chips.find(a => a.id === `pick:master:model:${family.toLowerCase()}`)!
   h.send('move', left + anchor.x + 1, CARD.rows + anchor.y + 0.5)
   rest(h)
-  expect(h.surface.state.card.family).toBe('Sonnet')
-  // A chip of Fix Text's row that the card covers in part: its tail still shows beside the card.
-  const shown = card(p.chooser, { job: 'master', family: 'Sonnet' }, panel)!
-  const end = shown.x + shown.width
-  const tail = panel.chips.find(a => a.y === PANEL.pad && a.x < end && a.x + a.width > end)!
-  expect(tail.id).toBe('pick:fix:effort:low')
+  expect(h.surface.state.card.family).toBe(family)
   const x = left + (end + tail.x + tail.width) / 2
   h.click(x, CARD.rows + 0.8)
   expect(h.posts).toEqual([])
   h.click(x, CARD.rows + 0.8)
   expect(h.posts).toEqual([tail.id])
+})
+
+test('Advanced\'s card stands on Master prompt\'s row: it takes the presses there, and Fix Text\'s row stays as it is', () => {
+  const p = props(115, true)
+  const h = opened(p)
+  h.send('move', ...h.at('pick:advanced:model:sonnet'))
+  expect(h.surface.state.card).toBeUndefined()
+  rest(h)
+  expect(h.surface.state.card).toEqual({ job: 'advanced', family: 'Sonnet' })
+  const shown = card(p.chooser, h.surface.state.card, h.panel)!
+  const master = h.panel.names[1]!.y
+  expect(shown.y + shown.height).toBeGreaterThan(master + PANEL.row - 0.01)
+  expect(shown.y).toBeGreaterThanOrEqual(h.panel.names[0]!.y + PANEL.row - 0.01)
+  // The card's own chips answer, not the ones of Master prompt that it covers.
+  const last = shown.chips.at(-1)!
+  h.click(h.left + last.x + last.width / 2, h.top + last.y + PANEL.row / 2)
+  expect(h.posts).toEqual(['pick:advanced:model:claude-sonnet-4-6'])
+  // Fix Text's row is not under it: a level there is pressed as ever.
+  const fix = opened({ ...p, chooser: { ...p.chooser, fix: { model: 'opus', effort: 'low' } } })
+  fix.send('move', ...fix.at('pick:advanced:model:sonnet'))
+  rest(fix)
+  fix.click(...fix.at('pick:fix:effort:max'))
+  expect(fix.posts).toEqual(['pick:fix:effort:max'])
+})
+
+test('with a card open on any row, the panel\'s parts add up to the panel: nothing is pushed out at the bottom', () => {
+  for (const id of [undefined, 'pick:master:model:opus', 'pick:advanced:model:opus']) {
+    const p = props(115, true)
+    const h = opened(p)
+    if (id !== undefined) {
+      h.send('move', ...h.at(id))
+      rest(h)
+      h.draw()
+    }
+    const find = (one: any): any => one?.props?.key === 'panel' || one?.key === 'panel' ? one : [one?.props?.children, one?.children].flat(9).map((each: any) => (each && typeof each === 'object' ? find(each) : undefined)).find(Boolean)
+    const panel = find(h.draw())
+    const parts = [panel.props?.children ?? panel.children].flat(9).filter((each: any) => each && typeof each === 'object')
+    const tall = parts.reduce((sum: number, each: any) => sum + each.props.height, 0)
+    expect(Math.abs(tall - (PANEL.pad + 3 * PANEL.row + 2 * PANEL.between))).toBeLessThan(0.001)
+    expect(tall).toBeLessThan(TALL.height)
+  }
 })
 
 test('the first Master card and its right edges line up after the name column', () => {
@@ -167,7 +211,7 @@ test('the first Master card and its right edges line up after the name column', 
   for (let i = 0; i < STEPS; i++) h.tick()
   const panel = chips(p.chooser)
   const shown = card(p.chooser, { job: 'master', family: 'Fable' }, panel)!
-  expect(shown.x).toBe(0.8 + PANEL.name)
+  expect(shown.x).toBe(MODEL_START)
   const left = p.columns - panel.width
   h.send('move', left + shown.anchor.x + 1, CARD.rows + shown.anchor.y + 0.5)
   rest(h)
@@ -215,7 +259,7 @@ function opened(p: FloatProps) {
   const h = mount(p)
   for (let i = 0; i < STEPS; i++) h.tick()
   const panel = chips(p.chooser)
-  const [left, top] = [p.columns - panel.width, rise(p) - PANEL.rows]
+  const [left, top] = [p.columns - panel.width, rise(p) - TALL.rows]
   const at = (id: string): [number, number] => {
     const chip = panel.chips.find(one => one.id === id)!
     return [left + chip.x + chip.width / 2, top + chip.y + PANEL.row / 2]
@@ -225,14 +269,14 @@ function opened(p: FloatProps) {
   return { ...h, panel, left, top, at, wait, isClosing: () => h.surface.state.isClosing === true }
 }
 
-test('going up from the bar to a model of Fix Text passes over Master prompt\'s row, and no card opens in the way', () => {
+test('going up from the bar to a model of Fix Text passes over the two rows below it, and no card opens in the way', () => {
   const h = opened(props(115, true))
   const [x, y] = h.at('pick:fix:model:sonnet')
   // Up from the bar's own rows in small steps, quicker than a rest on any of them.
   for (let at = rise(props(115, true)) + ROWS / 2; at > y; at -= 0.2) {
     h.send('move', x, at)
     h.tick()
-    expect(h.surface.state.card?.job).not.toBe('master')
+    expect(h.surface.state.card?.job ?? 'fix').toBe('fix')
   }
   h.click(x, y)
   expect(h.posts).toEqual(['pick:fix:model:sonnet'])
@@ -315,7 +359,7 @@ test('with too little room over the panel there is no card and no strip, and the
   const p = props(115, true)
   p.chooser.isLow = true
   const h = opened(p)
-  expect(rise(p)).toBe(PANEL.rows)
+  expect(rise(p)).toBe(TALL.rows)
   expect(h.top).toBe(0)
   h.send('move', ...h.at('pick:fix:model:sonnet'))
   h.wait(REST_MS * 2)

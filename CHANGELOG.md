@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.9.7
+
+Advanced can have its own model, and Master prompt keeps to your limits better: it notices more of those that were turned round, puts back only what is missing, and adds fewer of its own.
+
+**Fixed: Master prompt**
+- **A limit turned round comes back more often.** You wrote "no javascript" and the rewrite says "use a little JavaScript": your "no javascript" now stands at the end again. The same goes for "under 150 words" that became "at least 150", and "keep the coupon field" that became "remove the coupon field".
+- **Only the missing part comes back.** On a draft typed as one long line, a forgotten limit used to bring the whole draft back with it. Now it is just that limit, with its place, its condition or its exception beside it: "On mobile, no big images", "No dairy, but butter is ok". Where a limit runs on without a comma or an "and" before it, the whole line can still come back.
+- **Advanced stretches your limits less often.** "Don't mention the price" should now stay about the price, instead of growing into a list of other things to avoid.
+
+**New**
+- **Advanced can have its own model and reasoning level.** Model/Effort (desktop app, frame off) has a third row for it, and everywhere there are two new options, `advancedModel` and `advancedEffort`. Until you pick something there, Advanced uses what Master prompt uses, as before. The panel is a row taller for it, so it needs a little more free space above the message box.
+
+**Better**
+- **Fable can follow its newest version too.** `fable` is now a choice for both buttons, beside `opus`, `sonnet` and `haiku`. The defaults have not changed.
+- **Important warnings stay in the chat.** When a link or number is missing from the rewrite, or Fix Text took a "no" for a typing slip, the message no longer disappears after ten seconds.
+- **More time for the first choice** between Standard and Advanced: thirty seconds instead of ten.
+- **Clearer messages.** A model your plan doesn't include now comes with how to change it, and a rewrite that was not used says what you can do with it. The notes that Standard writes say that they are for you only.
+- **New pictures, a new demo and a clearer README**, with the way back from an older version.
+
+**Good to know**
+- It can still miss a limit, above all one that was reworded into its opposite, and now and then it adds one that the prompt already says in other words. Read the prompt before you send it.
+- Your settings and models stay as they are. Like 0.9.6, this version needs Claude Code 2.1.333 or newer.
+
 ## 0.9.6
 
 Master prompt now has an Advanced mode, a running button can be stopped, and the bar without a frame stays without a frame.

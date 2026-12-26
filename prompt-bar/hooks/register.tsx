@@ -3,7 +3,7 @@ import type { EngineInterface, ModelEffort, Register, RenderSurface } from 'clau
 import { ADVANCED } from './advanced'
 import { askFix, type Change, changed, FIX_SYSTEM, isCommand, lost, slips, uncoded, uncountedDraft } from './fix'
 import { chevron, CONTEXT, DIVIDER, FOLD_HEIGHT, FOLD_WIDTH, level, LIMIT, line, LINE_HEIGHT, LINE_WIDTH, type Marks, ring, share, UNDO_SIZE, undoSquare } from './gauge'
-import { BLEED, brief, type Chooser, EFFORTS, efforts, family, fit, type FloatProps, LIFT, type Mode, MODES, MODES_WIDTH, offers, PAD, PANEL, PANEL_WIDTH, rise, ROWS, START, type Tone, version, WIDER } from './float'
+import { BLEED, brief, type Choice, type Chooser, EFFORTS, efforts, family, fit, type FloatProps, JOBS, LIFT, type Mode, MODES, MODES_WIDTH, offers, PAD, PANEL, PANEL_WIDTH, rise, type Row, ROWS, SAME, START, TALL, type Tone, version, WIDER } from './float'
 import { ask, clean, isCut, parts, same, SYSTEM } from './master'
 import { quarter, row } from './row'
 import { calm, fell, rose, stand } from './stand'
@@ -139,11 +139,15 @@ let isLetGo = false
 let bandColumns: number | undefined // the width the app gives the bar's row: the message box's, less the frame's padding
 // What the store holds, read once and kept: a redraw asks the app only for what can have changed.
 let kept: Kept | undefined
-const heldUp = new Set<Job>() // the jobs whose stored choice was held against the options this chat started with
+let saving: Promise<void> = Promise.resolve() // a press that saves waits for the one before it
+const heldUp = new Set<Row>() // the rows whose stored choice was held against the options this chat started with
 let isKeptOld = false // another chat may have changed the store: it is read again at the next redraw
 let writes = 0 // a reading of the store begun before the bar last wrote to it is not kept
 
 type Kept = { isShut: boolean; look: unknown; mode: Mode | undefined; picks: Defaults; hasLimits: boolean }
+
+// Said in the chat only: a notice has no room for it. An open chat keeps the options it started with.
+const HOW = ' To change the model, type /plugin configure prompt-bar@prompt-bar-share in Claude Code in a terminal, or /plugins in VS Code. Then start a new chat.'
 
 // What to do about a time-out depends on what can still be turned down, and where a model is chosen on the bar that
 // was pressed: only the frameless bar has Model/Effort.
@@ -152,7 +156,7 @@ function failure(name: string, status: number | null | undefined, reason: string
   const advice: Record<number, string> = {
     400: 'Check the selected version, reasoning level and spending limit.',
     401: 'Check your Claude sign-in.',
-    403: 'Access denied. Check your plan or choose an allowed version.',
+    403: `Access denied. Check your plan, or choose another model in ${hasChooser ? 'Model/Effort' : 'the plugin settings'}.`,
     404: `Model unavailable. Choose a supported version in ${hasChooser ? 'Model/Effort' : 'the plugin settings'}.`,
     408: 'Request timed out. Check your connection before retrying.',
     429: 'Usage or rate limit reached. Wait for the limit to reset.',
@@ -278,7 +282,7 @@ function show($: EngineInterface, surface: RenderSurface, name: string, why: str
   held = keep !== undefined && surface === 'terminal' ? { ...keep, text } : undefined
   // A toast shows three short lines: the way to the box is said in few words there, and in full in the chat.
   $.ui.toast(`${why} The new text is in the chat.${held ? ' ↷ puts it in the box.' : ''}`, { timeoutMs: 10_000 })
-  say($, surface, `${name}: ${why}${held ? ` Click ↷ beside ${name}, or press Ctrl+X, Tab, then r, to put it in the box.` : ''} The new text:\n${text}`)
+  say($, surface, `${name}: ${why}${held ? ` Click ↷ beside ${name}, or press Ctrl+X, Tab, then r, to put it in the box.` : ` Copy it from here if you want it, or press ${name} again.`} The new text:\n${text}`)
   if (held) $.ui.invalidate('ui.render')
 }
 
@@ -501,12 +505,14 @@ export async function rewrite($: EngineInterface, surface: RenderSurface, job: J
       return
     }
     // The replacement row and the floating buttons must use the same saved choices.
-    const selected = isFloating && surface === 'desktop' ? await choice($, defaults, job) : defaults[job]
+    const row: Row = isExpert ? 'advanced' : job
+    const selected = isFloating && surface === 'desktop' ? await choice($, defaults, row) : inUse(defaults)[row]
     if (!isLive()) return
     if (!offers(selected.model) || !EFFORTS.some(one => one.id === selected.effort)) {
-      failed(isFloating && surface === 'desktop'
+      const word = isFloating && surface === 'desktop'
         ? `${name} paused: the saved model or level is not one it offers. Choose one in Model/Effort, or change it in the plugin settings. No request sent.`
-        : `${name} paused. Choose a valid model and effort in the plugin settings. No request sent.`)
+        : `${name} paused. Choose a valid model and effort in the plugin settings. No request sent.`
+      failed(word, isFloating && surface === 'desktop' ? word : word + HOW)
       return
     }
     const model = selected.model
@@ -563,11 +569,15 @@ export async function rewrite($: EngineInterface, surface: RenderSurface, job: J
       if (!isLive()) return
       if (isRefused) {
         const [kind, exact] = [family(model), version(model)]
-        failed(`${name} could not use ${exact === undefined ? kind : `${kind} ${exact}`}: Claude Code refused the request. Your organization may not allow this model. Choose another in ${isFloating && surface === 'desktop' ? 'Model/Effort' : 'the plugin settings'}. Your draft is unchanged.`)
+        const hasChooser = isFloating && surface === 'desktop'
+        const word = `${name} could not use ${exact === undefined ? kind : `${kind} ${exact}`}: Claude Code refused the request. Your organization may not allow this model. Choose another in ${hasChooser ? 'Model/Effort' : 'the plugin settings'}. Your draft is unchanged.`
+        failed(word, hasChooser ? word : word + HOW)
         return
       }
       if (!reply?.isAnswered) {
-        failed(failure(name, reply?.reason === 'api-error' ? reply.status : undefined, reply?.reason, effort, isFloating && surface === 'desktop'))
+        const hasChooser = isFloating && surface === 'desktop', status = reply?.reason === 'api-error' ? reply.status : undefined
+        const word = failure(name, status, reply?.reason, effort, hasChooser)
+        failed(word, !hasChooser && (status === 403 || status === 404) ? word + HOW : word)
         return
       }
       if (typeof reply.text !== 'string') {
@@ -651,10 +661,13 @@ export async function rewrite($: EngineInterface, surface: RenderSurface, job: J
     // A "no" typed for "now" is mended like any slip, and where it was no slip the text now says the opposite: said.
     const isSlip = job === 'fix' && slips(draft, text) > 0
     const doubt = isSlip ? ' It took a "no" for a slip of another word: check that.' : ''
-    $.ui.toast(job === 'fix' ? `${again === undefined ? 'Text fixed.' : 'Text fixed again, the same as before.'}${doubt}${unread} Read it, then send.` : `${name} is in the box${absent === undefined ? '' : `, but without ${quoted(absent)}`}.${unread} Read it, then send.`, absent === undefined && !isPartlyRead && !isSlip ? undefined : { timeoutMs: 10_000 })
+    const word = job === 'fix' ? `${again === undefined ? 'Text fixed.' : 'Text fixed again, the same as before.'}${doubt}${unread} Read it, then send.` : `${name} is in the box${absent === undefined ? '' : `, but without ${quoted(absent)}`}.${unread} Read it, then send.`
+    $.ui.toast(word, absent === undefined && !isPartlyRead && !isSlip ? undefined : { timeoutMs: 10_000 })
+    // Here the text in the box may be wrong, and a notice is gone in ten seconds: it stays in the chat too.
+    if (absent !== undefined || isSlip) $.ui.log(word)
     // A line in the chat for the person to read; it is not sent to the model.
     const commentary = shorten(notes, 1600)
-    if (commentary) say($, surface, `How a pro would take this:\n${commentary}`)
+    if (commentary) say($, surface, `How a pro would take this (for you only, not sent):\n${commentary}`)
   } catch {
     // Once the text is in the box, a notice that failed is no reason to say the draft is unchanged.
     if (isLive() && !isIn) failed(`${name} could not finish. Check the connection, then press it again. Your draft is unchanged.`)
@@ -756,7 +769,9 @@ async function offer($: EngineInterface, where: 'modes' | 'row') {
   openedAt = now
   if (where === 'row') {
     swapping?.cancel()
-    swapping = $.clock.after(SWAP_MS, () => {
+    // The very first choice takes some reading.
+    const isFirst = unsaved === undefined && kept?.mode === undefined
+    swapping = $.clock.after(isFirst ? 3 * SWAP_MS : SWAP_MS, () => {
       if (opened !== 'row') return
       opened = undefined
       $.ui.invalidate('ui.render')
@@ -816,8 +831,8 @@ async function goBack($: EngineInterface) {
 async function flip($: EngineInterface, defaults: Defaults) {
   const mode = modeIn(await keptOf($, defaults)) === 'advanced' ? 'standard' : 'advanced'
   $.ui.toast(mode === 'advanced'
-    ? 'Advanced is on: Master now writes a full expert brief. Same key for Standard.'
-    : 'Standard is on: Master now writes a short, clear prompt. Same key for Advanced.')
+    ? 'Advanced is on: Master now writes a full expert brief. Click ⇄ or press Ctrl+X, Tab, a for Standard.'
+    : 'Standard is on: Master now writes a short, clear prompt. Click ⇄ or press Ctrl+X, Tab, a for Advanced.')
   await setMode($, mode)
 }
 
@@ -983,7 +998,12 @@ function tick($: EngineInterface) {
   })
 }
 
-type Defaults = { fix: { model: string; effort: string }; master: { model: string; effort: string } }
+type Defaults = Record<Row, Choice>
+
+/** Advanced as it is used: what it leaves to Master prompt, filled in from there. */
+const filled = (own: Choice, master: Choice): Choice => ({ model: own.model === SAME ? master.model : own.model, effort: own.effort === SAME ? fit(master.effort, master.model) : own.effort })
+/** The options as they are used, with nothing left at "same". */
+const inUse = (defaults: Defaults): Defaults => ({ ...defaults, advanced: filled(defaults.advanced, defaults.master) })
 
 // Kept for next time. A store that cannot be written changes nothing now: the same is worked out again.
 async function note($: EngineInterface, key: string, value: string | undefined) {
@@ -996,16 +1016,17 @@ async function note($: EngineInterface, key: string, value: string | undefined) 
 /**
  * What the floating bar's chooser has set, over the plugin's options: it is remembered from chat to chat. Beside a
  * choice stands the option it was made over. An option changed since then is the person's newer word, and wins.
+ * `leader` is Master prompt's choice where it is known already: read twice, the two rows could show two answers.
  */
-async function choice($: EngineInterface, defaults: Defaults, job: Job) {
+async function choice($: EngineInterface, defaults: Defaults, job: Row, leader?: Choice): Promise<Choice> {
   const [saved, level, over] = await Promise.all([$.store.get(`${job}.model`), $.store.get(`${job}.effort`), $.store.get(`${job}.over`)])
   const set = defaults[job]
   const was = typeof over === 'string' ? over.split('|') : undefined
   const isNewModel = was !== undefined && was[0] !== set.model
   const isNewEffort = was !== undefined && was[1] !== set.effort
   // Only a missing key means first use. Never turn a stale ID into a paid default.
-  const value = saved === undefined || isNewModel ? set.model : saved
-  const requested = level === undefined || isNewEffort || isNewModel ? set.effort : level
+  let value = saved === undefined || isNewModel ? set.model : saved
+  let requested = level === undefined || isNewEffort || isNewModel ? set.effort : level
   // Once in a chat: one that is still open with the old option must not wipe what was picked in a newer chat.
   const isFirst = !heldUp.has(job)
   heldUp.add(job)
@@ -1016,6 +1037,12 @@ async function choice($: EngineInterface, defaults: Defaults, job: Job) {
       isNewModel || isNewEffort ? note($, `${job}.effort`, undefined) : undefined,
     ])
   }
+  // Until it has a choice of its own, Advanced goes with Master prompt, whatever that is set to by now.
+  if (job === 'advanced' && (value === SAME || requested === SAME)) {
+    const master = leader ?? await choice($, defaults, 'master')
+    if (value === SAME) value = master.model
+    if (requested === SAME) requested = master.effort
+  }
   const model = typeof value === 'string' && offers(value) ? value : ''
   const effort = typeof requested === 'string' && EFFORTS.some(one => one.id === requested) ? requested : ''
   return { model, effort: fit(effort, model) }
@@ -1023,7 +1050,7 @@ async function choice($: EngineInterface, defaults: Defaults, job: Job) {
 
 async function choices($: EngineInterface, defaults: Defaults): Promise<Defaults> {
   const [fix, master] = await Promise.all([choice($, defaults, 'fix'), choice($, defaults, 'master')])
-  return { fix, master }
+  return { fix, master, advanced: await choice($, defaults, 'advanced', master) }
 }
 
 /** What the bar wrote to the store is read back at the next redraw. */
@@ -1048,7 +1075,7 @@ async function keptOf($: EngineInterface, defaults: Defaults): Promise<Kept> {
     return read
   } catch {
     // A store that cannot be read hides nothing: the bar stands open with the options, and it is asked again next time.
-    return kept ?? { isShut: false, look: undefined, mode: undefined, picks: defaults, hasLimits: true }
+    return kept ?? { isShut: false, look: undefined, mode: undefined, picks: inUse(defaults), hasLimits: true }
   }
 }
 
@@ -1098,7 +1125,7 @@ function measureWindow($: EngineInterface, model: number, now: number) {
 
 async function readings($: EngineInterface) {
   const owner = session
-  const [usage, now] = await Promise.all([$.session.usage().catch(() => undefined), $.clock.now()])
+  const [usage, now] = await Promise.all([(async () => $.session.usage())().catch(() => undefined), $.clock.now()])
   const cache = usage?.promptCache
   const tokens = usage?.context?.tokens
   const model = usage?.context?.window
@@ -1189,7 +1216,7 @@ async function floating($: EngineInterface, room: { maxColumns: number; floatRow
   // without that card; with less, it stays shut and says why.
   const reach = typeof room.floatRows === 'number' && room.floatRows > 0 ? room.floatRows : Infinity
   spot = { wide, reach }
-  if ((opened === 'models' || opened === 'modes') && reach < ROWS + PANEL.rows) {
+  if ((opened === 'models' && reach < ROWS + TALL.rows) || (opened === 'modes' && reach < ROWS + PANEL.rows)) {
     $.ui.toast(`No room above the message box for ${opened === 'models' ? 'Model/Effort' : 'Standard and Advanced'} right now. Make the window taller, then press it again.`)
     opened = undefined
   }
@@ -1272,14 +1299,16 @@ export const register: Register = (on, options) => {
   const model = setting(options.model, 'claude-fable-5-2')
   const fixModel = setting(options.fixModel, 'claude-opus-5-6')
   const effort = setting(options.effort, 'medium') as ModelEffort
+  const advanced: Choice = { model: setting(options.advancedModel, SAME), effort: setting(options.advancedEffort, SAME) }
   // With the frame off, the desktop app's bar leaves the row the app frames and floats above the message box.
   const isFloating = options.frame === false
   // The app does not say whether it is in its light or its dark look, so the frameless bar is told.
   const tone: Tone = options.look === 'light' ? 'light' : 'dark'
-  const defaults: Defaults = { fix: { model: fixModel, effort: 'low' }, master: { model, effort } }
+  const defaults: Defaults = { fix: { model: fixModel, effort: 'low' }, master: { model, effort }, advanced }
   // What an earlier registration kept of the store, or knew of a release, is not this one's.
   kept = undefined
   heldUp.clear()
+  saving = Promise.resolve()
   unsaved = undefined
   latest = installedVersion = undefined
   updating = false
@@ -1312,6 +1341,8 @@ export const register: Register = (on, options) => {
     if (pause !== undefined) {
       drawing++
       opened = undefined
+      // Said once: a bar that never comes back needs another way.
+      if (stand.faults === 10) $.ui.log('The app keeps dropping the bar without a frame. It is tried again every half minute. If it stays away, turn the frame option on in the plugin settings and start a new chat.')
       const owner = session
       recovery = $.clock.after(pause, () => {
         if (owner !== session) return
@@ -1427,15 +1458,21 @@ export const register: Register = (on, options) => {
       } else if (press === 'mode:standard' || press === 'mode:advanced') {
         await soon($, pick($, 'desktop', press === 'mode:standard' ? 'standard' : 'advanced', defaults, isFloating))
       } else if (press === 'fold' || press.startsWith('pick:')) {
-        let isModelMoved: { key: string; from: unknown } | undefined
+        // A model and a level pressed at once: the second reads what the first has stored.
+        const before = saving
+        let done = () => {}
+        saving = new Promise<void>(resolve => { done = resolve })
+        await before
+        let stood: { key: string; was: unknown }[] = [] // what goes back where the store takes only a part
         try {
-          const [, job, kind, id, extra] = press.split(':')
+          const [, name, kind, id, extra] = press.split(':')
           if (extra !== undefined) return {}
+          const job = JOBS.find(one => one === name)
           if (press === 'fold') {
             await $.store.set('shut', (await $.store.get('shut')) !== true)
-          } else if (job === 'look' && kind === 'tone' && (id === 'dark' || id === 'light')) {
+          } else if (name === 'look' && kind === 'tone' && (id === 'dark' || id === 'light')) {
             await $.store.set('look', id)
-          } else if ((job === 'fix' || job === 'master') && id !== undefined) {
+          } else if (job !== undefined && id !== undefined) {
             const showing = kept?.picks[job]
             const now = await choice($, defaults, job)
             // The bar reads the store once a minute, so another chat's newer model may not be on screen yet. A level is
@@ -1448,29 +1485,39 @@ export const register: Register = (on, options) => {
             }
             // The option this choice is made over: when the person later changes that option, it wins again.
             const over = `${defaults[job].model}|${defaults[job].effort}`
+            const saved = await Promise.all(['model', 'effort', 'over'].map(async part => ({ key: `${job}.${part}`, was: await $.store.get(`${job}.${part}`) })))
+            const [from, , under] = saved.map(one => one.was)
             if (kind === 'model' && offers(id)) {
+              // Advanced is one choice or none: half of one would still go with Master prompt.
+              if (job === 'advanced') stood = saved
               await $.store.set(`${job}.model`, id)
-              await $.store.set(`${job}.effort`, fit(now.effort, id))
+              await $.store.set(`${job}.effort`, fit(now.effort, id) || (job === 'advanced' ? 'medium' : ''))
               await $.store.set(`${job}.over`, over)
             } else if (kind === 'effort' && efforts(now.model).some(one => one === id)) {
               // A newer chat may have stored another model over another option. The level belongs to the model shown here.
-              const stood = await $.store.get(`${job}.over`)
-              if (stood !== undefined && stood !== over) {
-                const from = await $.store.get(`${job}.model`)
+              // A first level picked for Advanced makes the row its own: Master prompt's next model is not its model.
+              if ((under !== undefined && under !== over) || (job === 'advanced' && from === undefined)) {
+                // Master prompt's own model may be one that is gone: an empty one is no choice to keep.
+                if (!offers(now.model)) {
+                  $.ui.toast('Choose a model in this row first, then its level.')
+                  return {}
+                }
+                stood = saved
                 await $.store.set(`${job}.model`, now.model)
-                isModelMoved = { key: `${job}.model`, from }
-              }
+              } else if (job === 'advanced') stood = saved
               await $.store.set(`${job}.effort`, id)
               await $.store.set(`${job}.over`, over)
             } else return {}
           } else return {}
         } catch {
           // Half a choice would give the newer chat this chat's model.
-          if (isModelMoved !== undefined) await note($, isModelMoved.key, typeof isModelMoved.from === 'string' ? isModelMoved.from : undefined)
+          for (const one of stood) await note($, one.key, typeof one.was === 'string' ? one.was : undefined)
           $.ui.toast('Could not save all Prompt Bar settings. Check the selection before rewriting.')
+        } finally {
+          // What was kept of the store is read again: this press changed it.
+          forget()
+          done()
         }
-        // What was kept of the store is read again: this press changed it.
-        forget()
         $.ui.invalidate('ui.render')
       } else if (press === 'fix') await soon($, rewrite($, 'desktop', 'fix', defaults, isFloating))
       else if (press === 'master') await soon($, master($, 'desktop', defaults, isFloating, 'modes'))

@@ -12,7 +12,7 @@ const DAY = 86_400_000
 const ROOT = 'C:\\Users\\someone\\.claude\\plugins\\cache\\market\\prompt-bar\\0.9.5'
 const FOLD = '[...Truncated text #1 +0 lines...]'
 const good = { isAnswered: true, text: 'Improve this page.', usage: {} }
-const DEFAULTS = { fix: { model: 'claude-opus-5-6', effort: 'low' }, master: { model: 'claude-fable-5-2', effort: 'medium' } }
+const DEFAULTS = { fix: { model: 'claude-opus-5-6', effort: 'low' }, master: { model: 'claude-fable-5-2', effort: 'medium' }, advanced: { model: 'same', effort: 'same' } }
 const aborted = { isAnswered: false, reason: 'aborted', usage: {} }
 
 type Timer = { at: number; run: Function; every?: number; isDead?: boolean }
@@ -366,7 +366,9 @@ test('a model that Claude Code refuses is named as the reason, with where to cho
     w.answer = async () => { throw new Error('model "claude-opus-5-6" is not in this organization\'s allowlist') }
     await press('fix')
     expect(w.toasts.at(-1)).toBe(`Fix Text could not use Opus 5.6: Claude Code refused the request. Your organization may not allow this model. Choose another in ${where}. Your draft is unchanged.`)
-    expect(w.logs.at(-1)).toBe(w.toasts.at(-1))
+    // Without Model/Effort the chat says how to open the settings.
+    if (where === 'Model/Effort') expect(w.logs.at(-1)).toBe(w.toasts.at(-1))
+    else expect(w.logs.at(-1)).toBe(`${w.toasts.at(-1)} To change the model, type /plugin configure prompt-bar@prompt-bar-share in Claude Code in a terminal, or /plugins in VS Code. Then start a new chat.`)
     await press('master')
     expect(w.toasts.at(-1)).toContain('Master prompt could not use Fable 5.2: ')
     // Its own words can hold anything: they are never shown.
@@ -459,6 +461,8 @@ test('Fix Text says why it left the draft alone, and points at a "no" it took fo
     expect(w.draft).toBe(draft)
   }
   expect(await fix('the menu is no open on phones, pls fix teh css', 'The menu is now open on phones, please fix the CSS.')).toBe('Text fixed. It took a "no" for a slip of another word: check that. Read it, then send.')
+  // A notice is gone in seconds, so the warning is in the chat as well.
+  expect(w.logs.some(line => /took a "no" for a slip/.test(line))).toBe(true)
   expect(await fix('there is no menu on teh page', 'There is no menu on the page.')).toBe('Text fixed. Read it, then send.')
   expect(await fix('There is no menu.', 'There is no menu.')).toBe('No changes made.')
 })
@@ -1039,6 +1043,174 @@ test('a model changed in the plugin options takes effect over an older choice in
   const level = bar({ frame: false, model: 'claude-opus-5-6', effort: 'low' }, { 'master.model': 'claude-fable-5-2', 'master.effort': 'high', 'master.over': 'claude-opus-5-6|medium' })
   await level.press('master')
   expect([level.w.calls[0].model, level.w.calls[0].effort]).toEqual(['claude-fable-5-2', 'low'])
+})
+
+const used = (one: ReturnType<typeof bar>, at: number) => [one.w.calls[at].model, one.w.calls[at].effort]
+
+test('Advanced goes with Master prompt until it has a choice of its own, and then keeps to it', async () => {
+  const one = bar(FLOAT, { 'master.mode': 'advanced', 'master.model': 'sonnet', 'master.effort': 'high' })
+  await one.press('master')
+  expect(used(one, 0)).toEqual(['sonnet', 'high'])
+  // Master prompt changes: Advanced, untouched, goes along.
+  await one.press('pick:master:model:opus')
+  one.w.draft = 'improve page'
+  await one.press('master')
+  expect(used(one, 1)).toEqual(['opus', 'high'])
+  expect(one.w.store['advanced.model']).toBe(undefined)
+  // A level of its own makes the row its own, with the model it stood on.
+  await one.press('pick:advanced:effort:max')
+  await one.press('pick:master:model:haiku')
+  await one.press('pick:master:effort:low')
+  one.w.draft = 'improve page'
+  await one.press('master')
+  expect(used(one, 2)).toEqual(['opus', 'max'])
+  expect(one.w.store['advanced.over']).toBe('same|same')
+  // Standard still uses Master prompt's row.
+  one.w.draft = 'improve page'
+  await one.press('mode:standard')
+  expect(used(one, 3)).toEqual(['haiku', 'low'])
+  // A model of its own, and the next chat remembers it.
+  await one.press('pick:advanced:model:claude-fable-5-2')
+  const next = bar(FLOAT, one.w.store)
+  await next.press('mode:advanced')
+  expect(used(next, 0)).toEqual(['claude-fable-5-2', 'max'])
+  // Fix Text is nobody's follower.
+  next.w.draft = 'improve page'
+  next.w.answer = async () => good
+  await next.press('fix')
+  expect(used(next, 1)).toEqual(['claude-opus-5-6', 'low'])
+})
+
+test('Advanced has options of its own: "same" is Master prompt\'s, a changed one wins over the panel', async () => {
+  const own = bar({ frame: false, model: 'haiku', effort: 'low', advancedModel: 'opus' }, { 'master.mode': 'advanced' })
+  await own.press('master')
+  expect(used(own, 0)).toEqual(['opus', 'low'])
+  await own.press('pick:advanced:model:sonnet')
+  const changed = bar({ frame: false, model: 'haiku', effort: 'low', advancedModel: 'fable', advancedEffort: 'high' }, own.w.store)
+  await changed.press('master')
+  expect(used(changed, 0)).toEqual(['fable', 'high'])
+  expect(changed.w.store['advanced.model']).toBe(undefined)
+  // One that is not offered sends nothing.
+  const wrong = bar({ frame: false, advancedModel: 'claude-retired-0' }, { 'master.mode': 'advanced' })
+  await wrong.press('master')
+  expect(wrong.w.calls.length).toBe(0)
+  expect(wrong.w.toasts.at(-1)).toStartWith('Advanced prompt paused')
+})
+
+test('the framed bar and the terminal take Advanced\'s model from its options, and Master prompt\'s where they say "same"', async () => {
+  const cases = [
+    [{ model: 'haiku', effort: 'low' }, ['haiku', 'low']],
+    [{ model: 'haiku', effort: 'low', advancedModel: 'opus', advancedEffort: 'high' }, ['opus', 'high']],
+    [{ model: 'haiku', effort: 'low', advancedEffort: 'max' }, ['haiku', 'max']],
+  ] as const
+  for (const [set, want] of cases) {
+    for (const surface of ['desktop', 'terminal'] as const) for (const mode of ['advanced', 'standard'] as const) {
+      const { w, $ } = bar(set)
+      const defaults = { ...DEFAULTS, master: { model: set.model, effort: set.effort }, advanced: { model: (set as any).advancedModel ?? 'same', effort: (set as any).advancedEffort ?? 'same' } }
+      await rewrite($, surface, 'master', defaults, false, mode)
+      expect(w.calls.map(one => [one.model, one.effort])).toEqual([mode === 'advanced' ? want : ['haiku', 'low']] as any)
+    }
+  }
+})
+
+test('a first level for Advanced that cannot be saved leaves the row with Master prompt', async () => {
+  const one = bar(FLOAT, { 'master.mode': 'advanced', 'master.model': 'sonnet' })
+  await one.press('master')
+  const set = one.$.store.set
+  one.$.store.set = async (key: string, value: unknown) => { if (key === 'advanced.effort') throw new Error('full'); return set(key, value) }
+  await one.press('pick:advanced:effort:max')
+  one.$.store.set = set
+  expect(one.w.store['advanced.model']).toBe(undefined)
+  await one.press('pick:master:model:opus')
+  one.w.draft = 'improve page'
+  await one.press('master')
+  expect(used(one, 1)[0]).toBe('opus')
+})
+
+test('a first pick for Advanced never keeps an empty model or level that Master prompt was left with', async () => {
+  // Master prompt's saved model is gone. A level for Advanced alone keeps nothing, and says what to do.
+  const gone = bar(FLOAT, { 'master.mode': 'advanced', 'master.model': 'claude-retired-0', 'master.over': 'claude-fable-5-2|medium' })
+  await gone.press('pick:advanced:effort:low')
+  expect(Object.keys(gone.w.store).filter(key => key.startsWith('advanced'))).toEqual([])
+  expect(gone.w.toasts.at(-1)).toBe('Choose a model in this row first, then its level.')
+  await gone.press('pick:master:model:opus')
+  await gone.press('master')
+  expect(used(gone, 0)[0]).toBe('opus')
+  // The level option is no level: a model for Advanced comes with one that is.
+  const odd = bar({ ...FLOAT, effort: 'Medium' }, { 'master.mode': 'advanced' })
+  await odd.press('pick:advanced:model:opus')
+  await odd.press('master')
+  expect(used(odd, 0)).toEqual(['opus', 'medium'])
+})
+
+test('"same" is the level Master prompt really uses, with the frame and without', async () => {
+  const set = { model: 'claude-opus-4-6', effort: 'xhigh', advancedModel: 'opus' }
+  const free = bar({ ...FLOAT, ...set }, { 'master.mode': 'advanced' })
+  await free.press('master')
+  const framed = bar(set)
+  await rewrite(framed.$, 'desktop', 'master', { ...DEFAULTS, master: { model: set.model, effort: set.effort }, advanced: { model: 'opus', effort: 'same' } }, false, 'advanced')
+  expect([used(free, 0), used(framed, 0)]).toEqual([['opus', 'high'], ['opus', 'high']])
+})
+
+test('a pick for Advanced that is only half saved is put back whole, whichever part the store refused', async () => {
+  for (const before of [{}, { 'advanced.model': 'sonnet', 'advanced.effort': 'low', 'advanced.over': 'same|same' }] as Record<string, string>[]) {
+    for (const pick of ['effort:max', 'model:haiku']) for (const part of ['model', 'effort', 'over']) {
+      const one = bar(FLOAT, { 'master.mode': 'advanced', 'master.model': 'opus', ...before })
+      const set = one.$.store.set
+      let isRefused = false
+      one.$.store.set = async (key: string, value: unknown) => {
+        if (key === 'advanced.' + part && !isRefused) { isRefused = true; throw new Error('full') }
+        return set(key, value)
+      }
+      await one.press('pick:advanced:' + pick)
+      if (!isRefused) continue // a level for a row that has its model leaves the model alone
+      const left = Object.fromEntries(Object.entries(one.w.store).filter(([key]) => key.startsWith('advanced')))
+      expect([pick, part, left]).toEqual([pick, part, before])
+      expect(one.w.toasts.at(-1)).toStartWith('Could not save all')
+    }
+  }
+})
+
+test('after a changed option both rows show the same model at the first drawing, on a slow store too', async () => {
+  for (const [read, write] of [[1, 1], [3, 1], [8, 2], [2, 5]] as const) {
+    const one = bar({ ...FLOAT, model: 'claude-fable-5-2', effort: 'max' }, { 'master.mode': 'advanced', 'master.model': 'claude-haiku-5-5', 'master.effort': 'low', 'master.over': 'haiku|low' })
+    // Reads are free, writes stand in line, and each takes some turns.
+    const { get, set, delete: drop } = one.$.store
+    const turns = async (n: number) => { for (let i = 0; i < n * 4; i++) await Promise.resolve() }
+    let line: Promise<unknown> = Promise.resolve()
+    const queue = (run: () => Promise<unknown>) => (line = line.then(() => turns(write)).then(run))
+    one.$.store.get = async (key: string) => { await turns(read); return get(key) }
+    one.$.store.set = (key: string, value: unknown) => queue(() => set(key, value))
+    one.$.store.delete = (key: string) => queue(() => drop(key))
+    const find = (node: any): any => {
+      if (node === null || typeof node !== 'object') return undefined
+      if (node.chooser?.advanced !== undefined) return node.chooser
+      for (const each of Object.values(node)) { const got = find(each); if (got !== undefined) return got }
+    }
+    await one.above()
+    const picks = find(await one.beside())
+    expect([read, write, picks.master, picks.advanced]).toEqual([read, write, { model: 'claude-fable-5-2', effort: 'max' }, { model: 'claude-fable-5-2', effort: 'max' }])
+  }
+})
+
+test('a model and a level pressed at once are both kept, in either order and on a slow store', async () => {
+  for (const row of ['fix', 'master', 'advanced']) for (const order of [['model:sonnet', 'effort:max'], ['effort:max', 'model:sonnet']]) for (const gap of [0, 1, 3, 9]) {
+    const one = bar({ ...FLOAT, fixModel: 'opus', model: 'opus', effort: 'high' }, { 'master.mode': 'advanced' })
+    await one.above()
+    const { get, set } = one.$.store
+    const turns = async (n: number) => { for (let i = 0; i < n; i++) await Promise.resolve() }
+    one.$.store.get = async (key: string) => { await turns(5); return get(key) }
+    one.$.store.set = async (key: string, value: unknown) => { await turns(5); return set(key, value) }
+    const first = one.tap(`pick:${row}:${order[0]}`)
+    await turns(gap)
+    await Promise.all([first, one.tap(`pick:${row}:${order[1]}`)])
+    expect([row, order, gap, one.w.store[row + '.model'], one.w.store[row + '.effort'], one.w.toasts]).toEqual([row, order, gap, 'sonnet', 'max', []])
+  }
+  // One that stores nothing lets the next one through.
+  const odd = bar(FLOAT)
+  await odd.tap('pick:fix:model:nothing')
+  await odd.tap('pick:fix:model:sonnet')
+  expect(odd.w.store['fix.model']).toBe('sonnet')
 })
 
 test('a chat still open with the old option does not wipe a model picked in a newer chat', async () => {

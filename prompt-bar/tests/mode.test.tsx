@@ -4,14 +4,14 @@ import { describe, expect, mock, test } from 'claude-code/testing'
 
 import { ADVANCED } from '../hooks/advanced'
 import Bar, { STEPS, TICK_MS } from '../hooks/bar'
-import { ARROW, BLEED, type FloatProps, hit, layout, LIFT, MODE_ROW, modeRows, MODES, MODES_WIDTH, PALETTES, PANEL, rise, ROWS } from '../hooks/float'
+import { ARROW, BLEED, type FloatProps, hit, layout, LIFT, MODE_ROW, modeRows, MODES, MODES_WIDTH, PALETTES, PANEL, PANEL_WIDTH, rise, ROWS, TALL } from '../hooks/float'
 import { UNDO } from '../hooks/gauge'
 import { SYSTEM } from '../hooks/master'
 import { register, rewrite } from '../hooks/register'
 
 const DAY = 86_400_000
 const FLOAT = { frame: false }
-const DEFAULTS = { fix: { model: 'claude-opus-5-6', effort: 'low' }, master: { model: 'claude-fable-5-2', effort: 'medium' } }
+const DEFAULTS = { fix: { model: 'claude-opus-5-6', effort: 'low' }, master: { model: 'claude-fable-5-2', effort: 'medium' }, advanced: { model: 'claude-fable-5-2', effort: 'medium' } }
 const good = { isAnswered: true, text: '<prompt>Improve this page.</prompt>', usage: {} }
 const NOTED = { isAnswered: true, text: '<notes>\n1. A pro would also test on a phone.\n</notes>\n<prompt>\nImprove this page.\n</prompt>', usage: {} }
 const settle = async () => { for (let i = 0; i < 80; i++) await Promise.resolve() }
@@ -344,6 +344,28 @@ test('without room for the panel the first press runs Standard, and chooses noth
     expect(w.store['master.mode']).toBe(undefined)
     expect((await props()).modes).toEqual({ isOpen: false, chosen: null })
   }
+})
+
+test('Model/Effort keeps its widths and heights: the mark from 84 cells, the cards from nine rows', () => {
+  expect(PANEL_WIDTH).toBeLessThanOrEqual(84)
+  expect(ROWS + LIFT).toBeLessThanOrEqual(9)
+})
+
+test('Model/Effort is a row taller than the modes: a window with room for those alone says so', async () => {
+  const { w, props, say } = bar(FLOAT, { 'master.mode': 'standard' })
+  w.floatRows = Math.floor(ROWS + TALL.rows)
+  expect(w.floatRows).toBeGreaterThan(ROWS + PANEL.rows)
+  await props()
+  await say('modes')
+  expect((await props()).modes!.isOpen).toBe(true)
+  await say('modes-shut')
+  await say('chooser')
+  expect((await props()).chooser.isOpen).toBe(false)
+  expect(w.toasts.at(-1)).toContain('No room above the message box for Model/Effort')
+  // One row more: the panel is whole, without the cards over it.
+  w.floatRows++
+  await say('chooser')
+  expect((await props()).chooser).toMatchObject({ isOpen: true, isLow: true })
 })
 
 test('the arrow says so when the window is too low for the panel, and a bar that gets too narrow or folds shuts it', async () => {
@@ -749,6 +771,15 @@ for (const surface of ['desktop', 'vscode', 'mobile'] as const) describe(surface
     expect(w.store['master.mode']).toBe('standard')
   })
 
+  test('the very first choice has thirty seconds', async () => {
+    const { keys, press, advance } = bar({}, {}, surface)
+    await press('master')
+    await advance(20_000)
+    expect(await keys()).toEqual(swapped)
+    await advance(11_000)
+    expect(await keys()).toEqual(usual)
+  })
+
   test('left alone the two modes go after ten seconds; a send, a new chat and the fold drop them at once', async () => {
     const { keys, press, advance, fire } = bar({}, { 'master.mode': 'standard' }, surface)
     await press('modes')
@@ -861,14 +892,14 @@ test('the terminal: one key flips the mode and says so, starts nothing, and the 
   expect(w.calls.map(one => one.system)).toEqual([SYSTEM])
   expect(w.store['master.mode']).toBe(undefined)
   await press('modes')
-  expect(w.toasts.at(-1)).toBe('Advanced is on: Master now writes a full expert brief. Same key for Standard.')
+  expect(w.toasts.at(-1)).toBe('Advanced is on: Master now writes a full expert brief. Click ⇄ or press Ctrl+X, Tab, a for Standard.')
   expect(w.store['master.mode']).toBe('advanced')
   expect(w.calls.length).toBe(1)
   expect(await keys()).not.toContain('mode-standard')
   await press('master')
   expect(w.calls[1].system).toBe(ADVANCED)
   await press('modes')
-  expect(w.toasts.at(-1)).toBe('Standard is on: Master now writes a short, clear prompt. Same key for Advanced.')
+  expect(w.toasts.at(-1)).toBe('Standard is on: Master now writes a short, clear prompt. Click ⇄ or press Ctrl+X, Tab, a for Advanced.')
   expect(w.store['master.mode']).toBe('standard')
 })
 

@@ -1,10 +1,10 @@
 import type { ClientModule } from 'claude-code'
 
-import { BUTTON_ROWS, CARD, type Card, card, CELL, CHEVRON, chevronRows, type Chip, chips, family, type FloatProps, HEAT, hit, type Hover, layout, MODE_ROW, modeRows, PALETTES, PANEL, type Piece, POINTER, pointerRows, RING, RING_ROOM, ringRows, rise, ROWS, type Run } from './float'
+import { BUTTON_ROWS, CARD, type Card, card, CELL, CHEVRON, chevronRows, type Chip, chips, family, type FloatProps, HEAT, hit, type Hover, JOBS, layout, MODE_ROW, MODEL_START, modeRows, PALETTES, PANEL, type Piece, POINTER, pointerRows, RING, RING_ROOM, ringRows, rise, ROWS, type Run, TALL } from './float'
 import { CELLS, left } from './gauge'
 
 // `card` is the family whose versions are shown: the one the pointer rests on, or has gone up from onto its card.
-// `rest` is a family in Master prompt's row that the pointer is on and whose card is not open yet: `n` changes each
+// `rest` is a family in Master prompt's or Advanced's row that the pointer is on and whose card is not open yet: `n` changes each
 // time the wait starts again, and `y` is where it started. `isAway`: the pointer has left the bar.
 // `panel` is the panel as last drawn, and `own` the piece of the bar that opens and shuts it.
 type Rest = Hover & { n: number; y: number }
@@ -14,7 +14,7 @@ type Own = 'chooser' | 'modes'
 // A panel grows and shrinks in this many steps, one to a tick.
 export const STEPS = 4
 export const TICK_MS = 30
-// The card of a family in Master prompt's row stands on Fix Text's row, right where a pointer coming up from the bar
+// The card of a family in a lower row stands on the row above it, right where a pointer coming up from the bar
 // is going. So it opens only once the pointer has stayed on the family this long, and going on upward is not staying.
 export const REST_MS = 180
 const REST_TICKS = REST_MS / TICK_MS
@@ -82,7 +82,8 @@ const Bar: ClientModule<FloatProps, State> = (props, surface) => {
   // The panel stands over the bar's right end; the bar itself is the bottom rows of the region.
   const above = rise(props)
   // Where the panel's own corner is, down from the region's top: under the room for a card, where there is any.
-  const panelTop = above - PANEL.rows
+  const size = own === 'modes' ? PANEL : TALL
+  const panelTop = above - size.rows
   const panelLeft = Math.max(0, props.columns - panel.width)
   // A family's versions, once the panel stands open.
   const open = shown === STEPS && own === 'chooser' ? card(props.chooser, now.card, panel) : undefined
@@ -128,6 +129,8 @@ const Bar: ClientModule<FloatProps, State> = (props, surface) => {
     })
   }
 
+  // The row a card stands on: the one over its own. Fix Text's card stands over the panel, on none.
+  const under = (one: Card | undefined) => (one === undefined || one.job === 'fix' ? undefined : JOBS.indexOf(one.job) - 1)
   const covered = (covering: Card | undefined, x: number, width: number) =>
     covering !== undefined && x < covering.x + covering.width && x + width > covering.x
   const inside = (box: { x: number; y: number; width: number }, tall: number, x: number, y: number) =>
@@ -160,18 +163,20 @@ const Bar: ClientModule<FloatProps, State> = (props, surface) => {
       const [px, py] = [x - panelLeft, y - panelTop]
       if (open !== undefined && inside(open, open.height, px, py)) id = open.chips.find(one => inside(one, PANEL.row, px, py))?.id
       else {
-        const under = panel.chips.find(one => inside(one, PANEL.row, px, py)
-          && !(open?.job === 'master' && one.y === PANEL.pad && covered(open, one.x, one.width)))
-        const [, job, kind] = under?.id.split(':') ?? []
-        if (under !== undefined && kind === 'model' && (job === 'fix' || job === 'master')) {
-          id = under.id
-          const on: Hover = { job, family: family(under.label) }
+        const beneath = under(open)
+        const at = panel.chips.find(one => inside(one, PANEL.row, px, py)
+          && !(beneath !== undefined && one.y === models.names[beneath]!.y && covered(open, one.x, one.width)))
+        const [, name, kind] = at?.id.split(':') ?? []
+        const job = JOBS.find(one => one === name)
+        if (at !== undefined && kind === 'model' && job !== undefined) {
+          id = at.id
+          const on: Hover = { job, family: family(at.label) }
           const isShown = live.card?.job === on.job && live.card.family === on.family
           // Fix Text's card stands over the panel and covers nothing: it opens at once, where there is room for it.
           if (job === 'fix') hover = props.chooser.isLow ? undefined : on
           else if (isShown) hover = on
           else {
-            // Master prompt's card would cover the chip above, which may be where the pointer is going: it waits.
+            // A lower row's card would cover the chip above, which may be where the pointer is going: it waits.
             hover = undefined
             const isSame = resting?.job === on.job && resting.family === on.family
             const isClimbing = isSame && y < resting!.y - CLIMB
@@ -179,7 +184,7 @@ const Bar: ClientModule<FloatProps, State> = (props, surface) => {
           }
         } else if (open === undefined || !(px >= open.x && px < open.x + open.width && py >= open.y + open.height && py < open.anchor.y)) {
           // Anywhere else the card goes, but for the strip between it and its chip, which the pointer crosses.
-          id = under?.isOff ? undefined : under?.id
+          id = at?.isOff ? undefined : at?.id
           hover = undefined
         }
       }
@@ -395,7 +400,7 @@ const Bar: ClientModule<FloatProps, State> = (props, surface) => {
     if (covering !== undefined) parts.push({ x: covering.x, width: covering.width, drawn: versions(covering) })
     parts.sort((a, b) => a.x - b.x)
     const row: ReturnType<typeof chip>[] = []
-    let cursor = 0.8 + PANEL.name
+    let cursor = MODEL_START
     for (const part of parts) {
       if (part.x > cursor) row.push(<Box key={`space-${part.x}`} width={Math.round((part.x - cursor) * 100) / 100} flexShrink={0} padding={0} />)
       row.push(part.drawn)
@@ -412,12 +417,12 @@ const Bar: ClientModule<FloatProps, State> = (props, surface) => {
       </Box>
     )
   }
-  // The lines run on through the gap between the two rows, so each reads as one line.
-  const joint = () => {
+  // The lines run on through the gap between two rows, so each reads as one line.
+  const joint = (key: string) => {
     const [first, second] = models.dividers as [number, number]
 
     return (
-      <Box key="joint" height={PANEL.between} flexShrink={0} flexDirection="row" padding={0}>
+      <Box key={key} height={PANEL.between} flexShrink={0} flexDirection="row" padding={0}>
         <Box width={first} flexShrink={0} padding={0} />
         <Box width={PANEL.line} height={PANEL.between} flexShrink={0} padding={0} backgroundColor={c.divider} />
         <Box width={Math.round((second - first - PANEL.line) * 100) / 100} flexShrink={0} padding={0} />
@@ -426,9 +431,9 @@ const Bar: ClientModule<FloatProps, State> = (props, surface) => {
     )
   }
 
-  // Where the card stands: over the panel for Fix Text's row, on Fix Text's row for Master prompt's.
+  // Where the card stands: over the panel for Fix Text's row, on the row above for the other two.
   const over = open?.job === 'fix' ? open : undefined
-  const on = open?.job === 'master' ? open : undefined
+  const on = under(open)
 
   const cells: ReturnType<typeof draw>[] = []
   let cursor = 0
@@ -453,21 +458,20 @@ const Bar: ClientModule<FloatProps, State> = (props, surface) => {
             </Box>
           )}
           {shown > 0 && (
-            <Box key="panel" width={panel.width} height={(PANEL.height * shown) / STEPS} flexShrink={0} flexDirection="column" padding={0} overflow="hidden" borderStyle="round" borderColor={c.panel[1]} backgroundColor={c.panel[0]}>
+            <Box key="panel" width={panel.width} height={(size.height * shown) / STEPS} flexShrink={0} flexDirection="column" padding={0} overflow="hidden" borderStyle="round" borderColor={c.panel[1]} backgroundColor={c.panel[0]}>
               {own === 'modes'
                 ? panel.chips.map((one, i) => (
                     // Centered, so the edge is the same on both sides inside the panel's outline.
                     <Box key={`row-${one.id}`} height={PANEL.row} marginTop={i === 0 ? MODE_ROW.top : PANEL.between} flexShrink={0} flexDirection="row" justifyContent="center" padding={0}>{chip(one)}</Box>
                   ))
                 : [
-                    <Box key="top" height={on === undefined ? PANEL.pad : on.y} flexShrink={0} padding={0} />,
-                    line(models.names[0]!, on),
-                    on === undefined && joint(),
-                    line(models.names[1]!),
+                    <Box key="top" height={on === 0 ? open!.y : PANEL.pad} flexShrink={0} padding={0} />,
+                    // The card is a little taller than the row it stands on: it takes the gaps beside that row too.
+                    ...models.names.flatMap((name, i) => [i > 0 && on !== i && on !== i - 1 && joint(`joint-${i}`), line(name, on === i ? open : undefined)]),
                   ]}
             </Box>
           )}
-          <Box height={PANEL.rows - PANEL.height} flexShrink={0} padding={0} />
+          <Box height={size.rows - size.height} flexShrink={0} padding={0} />
         </Box>
       )}
       <Box key="bar" width="100%" height={ROWS} flexShrink={0} flexDirection="row" alignItems="center" padding={0} overflow="hidden" backgroundColor={c.page}>

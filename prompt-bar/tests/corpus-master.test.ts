@@ -214,8 +214,11 @@ test('corpus: a restriction that is put back does not lean on words that were le
     const whole = sentencesOf(draft.draft).includes(line.replace(/[.!?؟]+$/, '').toLowerCase())
     const leans = /\b(?:it|them|they|those|these|that one|this one)\b/i.exec(line)
     // "If a date can be read both ways, flag it" says itself what "it" is.
-    const named = /^if\b.*\ban? \w+\b.*\b(?:it|them)\b/i.test(line)
-    if (!whole && leans && !named) wrong.set(id, `"${leans[0]}" has nothing to point at: the line is only part of the draft's sentence`)
+    // So does "Leave a phone blank if it can't be parsed".
+    const named = /^if\b.*\ban? \w+\b.*\b(?:it|them)\b/i.test(line) || /\b(?:an?|any) \w+\b.*\bif it\b/i.test(line)
+    // "Keep the old server running for 72 hours, do not shut it down" brings along what "it" is.
+    const brings = /^(?!(?:do not|don'?t|never|no|not|only)\b)[^,;]{12,}[,;].*\b(?:it|them)\b/i.test(line)
+    if (!whole && leans && !named && !brings) wrong.set(id, `"${leans[0]}" has nothing to point at: the line is only part of the draft's sentence`)
   }
   settle('leaning', lines.length, wrong)
 })
