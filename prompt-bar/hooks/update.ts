@@ -27,6 +27,15 @@ export function isNewer(latest: string, own: string): boolean {
   return i >= 0 && a[i]! > b[i]!
 }
 
+/** The newest full release on GitHub, or nothing where the answer is no clean release. */
+async function latestTag($: EngineInterface): Promise<string | undefined> {
+  const reply = await $.http.fetch(LATEST, { headers: { 'user-agent': 'prompt-bar' }, timeoutMs: 10_000 })
+  if (!reply.ok || reply.status !== 200 || typeof reply.text !== 'string' || reply.text.length > 256_000) return undefined
+  const release = JSON.parse(reply.text)
+
+  return valid(release?.tag_name) && !release.draft && !release.prerelease ? release.tag_name as string : undefined
+}
+
 // Dedupe overlapping checks per plugin root. The host's engine handle cannot be used as a map key.
 const checking = new Map<string, Promise<string | undefined>>()
 export async function check($: EngineInterface): Promise<string | undefined> {
@@ -39,15 +48,20 @@ export async function check($: EngineInterface): Promise<string | undefined> {
     const cached = await $.store.get('release') as { at: number; tag: string } | undefined
     let tag = cached?.tag
     if (!cached || !valid(tag) || !Number.isSafeInteger(cached.at) || cached.at < 0 || now < cached.at || now - cached.at >= DAY) {
-      const reply = await $.http.fetch(LATEST, { headers: { 'user-agent': 'prompt-bar' }, timeoutMs: 10_000 })
-      if (!reply.ok || reply.status !== 200 || typeof reply.text !== 'string' || reply.text.length > 256_000) return undefined
-      const release = JSON.parse(reply.text)
-      if (!valid(release?.tag_name) || release.draft || release.prerelease) return undefined
-      tag = release.tag_name as string
-      await $.store.set('release', { at: now, tag })
+      // A refresh that fails keeps what was known: a release found yesterday is still out today. Its time is left
+      // as it was, so the next look asks again: the bar looks at a start, after a /clear and once an hour.
+      const fresh = await latestTag($).catch(() => undefined)
+      if (fresh !== undefined) {
+        tag = fresh
+        // A store that cannot be written must not hide the release just read: it is asked for again next time.
+        try {
+          await $.store.set('release', { at: now, tag })
+        } catch { /* said now, asked again next time */ }
+      }
     }
 
-    return isNewer(tag, manifest.version) ? tag.replace(/^v/, '') : undefined
+    // Without an answer and without a known release there is nothing to say. A failed answer is never stored.
+    return valid(tag) && isNewer(tag, manifest.version) ? tag.replace(/^v/, '') : undefined
   }
 
   try {
@@ -94,14 +108,19 @@ export async function load($: EngineInterface, surface: RenderSurface, holdsUndo
   }
 }
 
+/** The update command had begun when it went wrong: another version may be on disk. */
+export class Unsure extends Error {}
+
 type Copy = { id: string; version: string; scope?: string; installPath?: string }
 
-/** Refreshes the marketplace, then the plugin, and answers the version that Claude Code then lists. It runs after a reload. */
+/** Refreshes the marketplace, then the plugin, and answers the version that Claude Code then lists, which may be older than
+ *  the one wanted. It runs after a reload. */
 export async function apply($: EngineInterface, wanted: string): Promise<string> {
   const copy = installed($.plugin.root, $.plugin.name)
   if (!copy) throw new Error('this copy was loaded from a folder, so update it there')
   if (!valid(wanted)) throw new Error('invalid release version')
   let failure = 'could not find the running Claude program'
+  let isUnsure = false
   try {
     const windows = (await $.env.get('OS')) === 'Windows_NT'
     const system = (windows && await $.env.get('SystemRoot')) || 'C:\\Windows'
@@ -127,16 +146,20 @@ export async function apply($: EngineInterface, wanted: string): Promise<string>
     failure = 'could not refresh the marketplace. Check your connection'
     await run('marketplace', 'update', copy.market)
     failure = 'Claude Code could not update Prompt Bar. Try the two commands in the README'
+    isUnsure = true
     await run('update', copy.id, ...(/^(?:user|project|local|managed)$/.test(scope ?? '') ? ['--scope', scope!] : []))
     failure = 'could not confirm the installed version'
     const { version } = await listed(scope)
-    if (isNewer(wanted, version)) {
-      failure = 'your marketplace does not have ' + wanted + ' yet'
+    // The same version still: Claude Code took no newer one. It keeps a copy that a release is too new for, and says nothing.
+    if (!isNewer(version, current)) {
+      isUnsure = false
+      failure = 'Claude Code kept ' + current + '. Either ' + wanted + ' needs a newer Claude Code, or your marketplace does not have ' + wanted + ' yet'
       throw new Error()
     }
+    // Newer, if not as new as wanted: it is installed, and the caller says what is missing.
     return version
   } catch {
     // What a program prints can hold paths and names: the step that failed is said, and nothing of that.
-    throw new Error(failure)
+    throw isUnsure ? new Unsure(failure) : new Error(failure)
   }
 }

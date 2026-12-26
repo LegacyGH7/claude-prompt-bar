@@ -11,13 +11,14 @@ export const PAD = 3.4
 /**
  * The bar's colors in each of the app's two looks. The app does not tell a plugin which one it is in, so a setting
  * names it. `page` is the app's own page, which the bar stands on: chat text scrolls under it and must not show through.
+ * `undoUnder`: the ground of a lit Undo under the pointer, then pressed. Asleep it stays as faint as it is: it cannot act.
  */
 export type Tone = 'dark' | 'light'
 export const PALETTES = {
   dark: {
     page: '#191919', ink: '#d2d2d2', track: '#474747', mark: '#a6a6a6', markLit: '#ffffff', divider: '#5c5c5c', heat: '#3a3a3a',
     button: ['#363636', '#454545', '#565656'], buttonInk: '#f0f0f0',
-    undoLit: ['#f4f4f4', '#252525'], undoAsleep: ['#363636', '#6d6d6d'],
+    undoLit: ['#f4f4f4', '#252525'], undoUnder: ['#dadada', '#bfbfbf'], undoAsleep: ['#363636', '#6d6d6d'],
     chooserInk: '#a8a8a8', chooserLit: ['#2f2f2f', '#ffffff'],
     panel: ['#242424', '#4a4a4a'], name: '#e4e4e4', chip: '#9c9c9c', chipOver: ['#333333', '#e0e0e0'], chipChosen: ['#4d4d4d', '#ffffff'],
     chipOff: '#565656', card: ['#2d2d2d', '#636363'],
@@ -25,7 +26,7 @@ export const PALETTES = {
   light: {
     page: '#ffffff', ink: '#2b2b2b', track: '#dcdcdc', mark: '#7a7a7a', markLit: '#111111', divider: '#c9c9c9', heat: '#e2e2e2',
     button: ['#ececec', '#e0e0e0', '#d2d2d2'], buttonInk: '#1f1f1f',
-    undoLit: ['#242424', '#ffffff'], undoAsleep: ['#ececec', '#555555'],
+    undoLit: ['#242424', '#ffffff'], undoUnder: ['#3d3d3d', '#575757'], undoAsleep: ['#ececec', '#9c9c9c'],
     chooserInk: '#6b6b6b', chooserLit: ['#e8e8e8', '#111111'],
     panel: ['#ffffff', '#cfcfcf'], name: '#222222', chip: '#6b6b6b', chipOver: ['#eeeeee', '#222222'], chipChosen: ['#dcdcdc', '#111111'],
     chipOff: '#c4c4c4', card: ['#f7f7f7', '#b5b5b5'],
@@ -151,6 +152,8 @@ export const chevronRows = (isShut: boolean, color: string = MARK): Run[][] =>
 
 export type Gauge = { name: string; shown: string; percent: number | null; at: Marks; color: string | null }
 export type Label = { long: string; short: string }
+/** The letters of the longest thing a button ever says in each form, working or not. */
+export type Room = { long: number; short: number }
 
 /**
  * The models the chooser offers. A family's chip picks its `id`: the name that follows the newest of the family,
@@ -208,22 +211,28 @@ export function fit(effort: string, model: string): string {
 }
 
 export type Choice = { model: string; effort: string }
-export type Chooser = { isOpen: boolean; fix: Choice; master: Choice }
+/** `isLow`: the app gives the panel its rows but none over it, so Fix Text's row shows no card of versions. */
+export type Chooser = { isOpen: boolean; fix: Choice; master: Choice; isLow?: boolean }
 
 /**
  * The chooser's panel, which opens above the bar's right end: a thin row for Fix Text and one for Master prompt,
  * each with its models and its efforts, and at their right end the bar's own colors, Dark over Light.
- * `version` is the room a row keeps for the chosen model's version, so the efforts never move.
+ * `version` is the room every family keeps beside its name for a version, chosen or not: a pick that names a
+ * version or drops one moves no other chip, so a second click in the same place never lands on another model.
  */
 export const PANEL = { rows: 3.1, height: 2.8, row: 1.1, pad: 0.25, between: 0.1, name: 7, chip: 1.2, gap: 0.2, line: 0.28, version: 4 }
 /** The card of a family's versions: the room kept for it over the panel, and its own height. */
 export const CARD = { rows: 1.5, height: 1.3, pad: 0.3 }
 /** What the bar's region grows by while the chooser is open: the panel, and the room for a card over it. */
 export const LIFT = PANEL.rows + CARD.rows
-export type Chip = { id: string; x: number; y: number; width: number; label: string; isChosen: boolean; isOff?: boolean }
+/** The rows the open chooser takes over the bar: without room for a card, the panel alone. */
+export const lift = (chooser: Chooser) => (chooser.isLow ? PANEL.rows : LIFT)
+export type Chip = { id: string; x: number; y: number; width: number; label: string; isChosen: boolean; isOff?: boolean; says?: string }
 
 const MODEL_START = 0.8 + PANEL.name
-const EFFORT_DIVIDER = MODEL_START + MODELS.reduce((sum, one) => sum + one.name.length + PANEL.chip + PANEL.gap, 0) + PANEL.version
+/** What one family takes of a row: its name, the room for a version, and the gap to the next. */
+const slot = (name: string) => name.length + PANEL.version + PANEL.chip + PANEL.gap
+const EFFORT_DIVIDER = MODEL_START + MODELS.reduce((sum, one) => sum + slot(one.name), 0)
 const LOOK_DIVIDER = EFFORT_DIVIDER + 1.1 + EFFORTS.reduce((sum, one) => sum + one.name.length + PANEL.chip + PANEL.gap, 0)
 export const PANEL_WIDTH = round(LOOK_DIVIDER + 1.1 + 5 + PANEL.chip + 0.6)
 
@@ -242,9 +251,8 @@ export function chips(chooser: Chooser, tone: Tone = 'dark'): { chips: Chip[]; w
       const kept = isChosen ? version(chooser[job].model) : undefined
       const label = kept === undefined ? one.name : `${one.name} ${kept}`
       all.push({ id: `pick:${job}:model:${one.id}`, x: round(x), y, width: label.length + PANEL.chip, label, isChosen })
-      x += label.length + PANEL.chip + PANEL.gap
+      x += slot(one.name)
     }
-    // The same room in both rows, whichever version is named.
     x = EFFORT_DIVIDER + 1.1
     const taken = efforts(chooser[job].model)
     for (const one of EFFORTS) {
@@ -292,6 +300,38 @@ export function card(chooser: Chooser, hover: Hover | undefined, panel: { chips:
 
   return { ...hover, x, y, width, height: CARD.height, chips: row, anchor }
 }
+
+/** The two ways Master prompt can write. */
+export type Mode = 'standard' | 'advanced'
+export const MODES = [
+  { id: 'standard', name: 'Standard', says: 'Short and clear, quick to read' },
+  { id: 'advanced', name: 'Advanced', says: 'A full expert brief, more to read' },
+] as const
+/** `chosen` is null until the person has picked one. */
+export type Modes = { isOpen: boolean; chosen: Mode | null }
+
+// The panel of the two modes: a row for each, as wide as the panel less an even edge, with a name and a few words.
+// `more`: the app's letters come out a hair wider than a cell, so the longest line has one to spare.
+export const MODE_ROW = { edge: 0.55, top: 0.19, pad: 0.8, name: 10, more: 1.2 }
+export const MODES_WIDTH = round(2 * MODE_ROW.edge + MODE_ROW.pad + MODE_ROW.name + Math.max(...MODES.map(one => one.says.length)) + MODE_ROW.more)
+
+/** Where each row of the modes' panel stands, counted from the panel's own corner as the chooser's chips are. */
+export const modeRows = (chosen: Mode | null): { chips: Chip[]; width: number } => ({
+  width: MODES_WIDTH,
+  chips: MODES.map((one, i) => ({
+    id: `mode:${one.id}`,
+    x: MODE_ROW.edge,
+    y: round(MODE_ROW.top + i * (PANEL.row + PANEL.between)),
+    width: round(MODES_WIDTH - 2 * MODE_ROW.edge),
+    label: one.name,
+    says: one.says,
+    isChosen: one.id === chosen,
+  })),
+})
+
+/** The rows an open panel takes over the bar, whichever of the two it is. */
+export const rise = (props: { chooser: Chooser; modes?: Modes }) => (props.modes?.isOpen ? PANEL.rows : props.chooser.isOpen ? lift(props.chooser) : 0)
+
 export type FloatProps = {
   columns: number
   isShut: boolean
@@ -301,7 +341,11 @@ export type FloatProps = {
   master: Label
   lit: 'fix' | 'master' | null
   update: (Label & { isNote: boolean }) | null
+  /** Each button is as wide as its longest words all the time, so nothing beside it moves when its words change. */
+  room?: { fix?: Room; master?: Room; update?: Room }
   chooser: Chooser
+  /** The arrow at Master prompt's right end, and the panel it opens. */
+  modes?: Modes
   tone: Tone
 }
 
@@ -312,6 +356,7 @@ export type Piece =
   | { kind: 'cache'; x: number; width: number; label: string; word: string }
   | { kind: 'undo'; id: string; x: number; width: number; isLit: boolean }
   | { kind: 'button'; id: string; x: number; width: number; label: string }
+  | { kind: 'arrow'; id: 'modes'; x: number; width: number }
   | { kind: 'note'; x: number; width: number; label: string }
   | { kind: 'chooser'; id: 'chooser'; x: number; width: number; label: string }
 
@@ -324,12 +369,24 @@ function round(n: number) {
 /** What a ring is called where its whole name has no room: "context" is "ctx". A name of two letters is its own. */
 export const brief = (name: string) => (name.length < 3 ? name : name === 'context' ? 'ctx' : '')
 
+/** The letters every ring's number has room for: "100%". A number that gains a digit then moves nothing. */
+const NUMBER = 4
+/** An Undo square, and the gap to the button it belongs to. */
+const UNDO = { width: 3.2, gap: 0.6 }
+/** The fold arrow answers a press from the bar's left end to the next piece: the arrow alone is a thin target. */
+const FOLD = { width: 1.6, gap: 0.6 }
+/** The arrow that is the right end of Master prompt's button, the hairline before it included. */
+export const ARROW = 3
+
 // What goes as a narrow window takes the last of the room, one more thing at each step: the chooser's mark, an Undo
-// with nothing to undo, the update, the rings from the right, and Fix Text. Master prompt is never among them.
-const LEAN = { chooser: 1, undo: 2, update: 3, rings: 4, fix: 7 }
+// with nothing to undo, the update, Master prompt's arrow, the rings from the right, and Fix Text. Master prompt is
+// never among them.
+const LEAN = { chooser: 1, undo: 2, update: 3, arrow: 4, rings: 5, fix: 8 }
 const MOST_LEAN = LEAN.fix
 
-function place(props: FloatProps, hasWords: boolean, isShort: boolean, hasCache = true, isNamed = false, hasBrief = true, lean = 0) {
+// `isSpare`: the Undos with nothing to undo give their room to the cache line, see layout(). `news`: the update in words,
+// as its mark alone, or not at all.
+function place(props: FloatProps, hasWords: boolean, isShort: boolean, hasCache = true, isNamed = false, hasBrief = true, lean = 0, isSpare = false, hasArrow = true, news: 'words' | 'mark' | 'none' = 'words') {
   const pieces: Piece[] = []
   let x = BLEED
   const put = (piece: Loose, gap: number) => {
@@ -337,15 +394,20 @@ function place(props: FloatProps, hasWords: boolean, isShort: boolean, hasCache 
     x += piece.width + gap
   }
   const said = (label: Label) => (isShort ? label.short : label.long)
+  // As wide as the longest thing the button says, so "Stop" in place of its name moves nothing.
+  const wide = (label: Label, room?: Room) => Math.max(said(label).length, (isShort ? room?.short : room?.long) ?? 0)
   const update = props.update
-  const notice = (): Loose | undefined =>
-    update === null
-      ? undefined
-      : update.isNote
-        ? { kind: 'note', width: said(update).length, label: said(update) }
-        : { kind: 'button', id: 'update', width: said(update).length + 3, label: said(update) }
+  const notice = (): Loose | undefined => {
+    if (update === null || news === 'none') return undefined
+    const mark = update.isNote ? '✓' : update.short.startsWith('↑') ? '↑' : '…'
+    const label = news === 'mark' ? mark : said(update)
+    // A cell to spare, as the cache's words have: the check mark comes from a wider font, and the last word was cut.
+    if (update.isNote) return { kind: 'note', width: label.length + 1, label }
 
-  put({ kind: 'fold', id: 'fold', width: 1.6 }, 0.6)
+    return { kind: 'button', id: 'update', width: (news === 'mark' ? 1 : wide(update, props.room?.update)) + 3, label }
+  }
+
+  put({ kind: 'fold', id: 'fold', width: FOLD.width }, FOLD.gap)
   if (props.isShut) {
     const one = notice()
     if (one !== undefined) {
@@ -358,10 +420,11 @@ function place(props: FloatProps, hasWords: boolean, isShort: boolean, hasCache 
   const gauges = props.gauges.slice(0, Math.max(0, props.gauges.length - Math.max(0, lean - LEAN.rings + 1)))
   gauges.forEach((gauge, i) => {
     if (i > 0) put({ kind: 'divider', width: 0.3 }, GAP)
-    // Every ring keeps a name: "ctx", "5h" and "7d". Without one a ring is an unnamed number.
+    // A ring without a name is an unnamed number: "5h" and "7d" always keep theirs, and "ctx" goes only where the bar
+    // would otherwise lose more.
     const name = hasWords ? gauge.name : hasBrief || gauge.name.length < 3 ? brief(gauge.name) : ''
     const word = name === '' ? '' : ` ${name}`
-    put({ kind: 'gauge', width: RING_ROOM + 0.3 + gauge.shown.length + word.length, gauge, word }, GAP)
+    put({ kind: 'gauge', width: RING_ROOM + 0.3 + Math.max(NUMBER, gauge.shown.length) + word.length, gauge, word }, GAP)
   })
   if (hasCache) {
     put({ kind: 'divider', width: 0.3 }, GAP)
@@ -371,30 +434,44 @@ function place(props: FloatProps, hasWords: boolean, isShort: boolean, hasCache 
   } else if (gauges.length > 0) x -= GAP
   const leftEnd = x
 
-  const right: [Loose, number][] = []
+  // A piece and the gap after it; with no piece, room kept clear.
+  const right: [Loose | undefined, number][] = []
   const one = notice()
   if (one !== undefined && lean < LEAN.update) right.push([one, 1.1])
   // The chooser says what it sets while there is room, and is a small mark otherwise.
   const chosen = isNamed ? 'Model/Effort' : '≡'
   // Open, it stays at any width: its mark is what shuts the panel.
   if ((lean < LEAN.chooser && props.columns >= PANEL_WIDTH) || props.chooser.isOpen) right.push([{ kind: 'chooser', id: 'chooser', width: chosen.length + 2, label: chosen }, 0.8])
-  const hasUndo = (job: 'fix' | 'master') => lean < LEAN.undo || props.lit === job
-  if (hasUndo('fix')) right.push([{ kind: 'undo', id: 'undo-fix', width: 3.2, isLit: props.lit === 'fix' }, 0.6])
-  if (lean < LEAN.fix) right.push([{ kind: 'button', id: 'fix', width: said(props.fix).length + 3, label: said(props.fix) }, 1.1])
-  if (hasUndo('master')) right.push([{ kind: 'undo', id: 'undo-master', width: 3.2, isLit: props.lit === 'master' }, 0.6])
-  right.push([{ kind: 'button', id: 'master', width: said(props.master).length + 3, label: said(props.master) }, 0])
-  const wide = right.reduce((sum, [piece, gap]) => sum + piece.width + gap, 0)
+  const hasUndo = (job: 'fix' | 'master') => (lean < LEAN.undo && !isSpare) || props.lit === job
+  if (hasUndo('fix')) right.push([{ kind: 'undo', id: 'undo-fix', width: UNDO.width, isLit: props.lit === 'fix' }, UNDO.gap])
+  // One Undo's room stays clear before Fix Text, where its own Undo lights up: the bar fits the same with one lit or
+  // none, so lighting one never costs the cache line, a ring or the update, and Master prompt never moves.
+  else if ((isSpare || lean >= LEAN.undo) && props.lit === null) right.push([undefined, UNDO.width + UNDO.gap])
+  if (lean < LEAN.fix) right.push([{ kind: 'button', id: 'fix', width: wide(props.fix, props.room?.fix) + 3, label: said(props.fix) }, 1.1])
+  if (hasUndo('master')) right.push([{ kind: 'undo', id: 'undo-master', width: UNDO.width, isLit: props.lit === 'master' }, UNDO.gap])
+  right.push([{ kind: 'button', id: 'master', width: wide(props.master, props.room?.master) + 3, label: said(props.master) }, 0])
+  // Part of the button before it, so there is no gap. It goes by the width alone, open or not: Master prompt stays put.
+  if (props.modes !== undefined && hasArrow && lean < LEAN.arrow && props.columns >= MODES_WIDTH) right.push([{ kind: 'arrow', id: 'modes', width: ARROW }, 0])
+  const taken = right.reduce((sum, [piece, gap]) => sum + (piece?.width ?? 0) + gap, 0)
   // The buttons stand at the right edge, and never on the gauges.
-  x = Math.max(leftEnd + 2, props.columns - EDGE - wide)
-  for (const [piece, gap] of right) put(piece, gap)
+  x = Math.max(leftEnd + 2, props.columns - EDGE - taken)
+  for (const [piece, gap] of right) {
+    if (piece === undefined) x += gap
+    else put(piece, gap)
+  }
 
-  return { pieces, isFitting: leftEnd + 2 + wide + EDGE <= props.columns }
+  return { pieces, isFitting: leftEnd + 2 + taken + EDGE <= props.columns }
 }
 
 /**
  * The bar's pieces from left to right: a number to each ring, "ctx", "5h" and "7d" beside theirs, and the time left
  * under the cache line. As it narrows it gives up the chooser's words, then the long labels, then "ctx", then the
- * cache line; narrower still, it drops whole pieces (see LEAN) and keeps Master prompt to the last.
+ * Undos that have nothing to undo, and only then the cache line: the time left matters more than a square that
+ * cannot act. Master prompt's arrow goes for it too, and last an update: its words, then its mark. Without the cache line
+ * all of these have their room again. Narrower still, it drops whole pieces (see LEAN) and keeps Master prompt to the last.
+ *
+ * Which of these it is depends on the width alone, never on what a ring reads or whether a button is working:
+ * every number has room for "100%" and every button for its longest words.
  */
 export function layout(props: FloatProps) {
   const tries = [
@@ -402,6 +479,9 @@ export function layout(props: FloatProps) {
     () => place(props, false, false),
     () => place(props, false, true),
     () => place(props, false, true, true, false, false),
+    () => place(props, false, true, true, false, false, 0, true),
+    () => place(props, false, true, true, false, false, 0, true, false),
+    ...(props.update === null ? [] : (['mark', 'none'] as const).flatMap(news => [true, false].map(hasArrow => () => place(props, false, true, true, false, false, 0, true, hasArrow, news)))),
     ...Array.from({ length: MOST_LEAN + 1 }, (_, lean) => () => place(props, false, true, false, false, false, lean)),
   ]
   for (const one of tries) {
@@ -425,13 +505,22 @@ export function layout(props: FloatProps) {
   return kept
 }
 
-/** Which piece a press at this cell lands on. The fold arrow takes the bar's whole height, a button its own rows. */
+/**
+ * Which piece a press at this cell lands on. The fold arrow takes the bar's whole height, and the bar's left end up
+ * to the next piece: folded, it is the only thing there, and a press a few pixels beside it must not be lost. A
+ * button takes its own rows.
+ */
 export function hit(pieces: Piece[], x: number, y: number): string | undefined {
   if (!Number.isFinite(x) || !(y >= 0 && y < ROWS)) return undefined
   const top = (ROWS - BUTTON_ROWS) / 2
   for (const piece of pieces) {
-    if (!('id' in piece) || x < piece.x || x >= piece.x + piece.width) continue
-    if (piece.kind === 'fold' || (y >= top && y < top + BUTTON_ROWS)) return piece.id
+    if (!('id' in piece)) continue
+    if (piece.kind === 'fold') {
+      if (x >= 0 && x < piece.x + piece.width + FOLD.gap) return piece.id
+      continue
+    }
+    if (x < piece.x || x >= piece.x + piece.width) continue
+    if (y >= top && y < top + BUTTON_ROWS) return piece.id
   }
 
   return undefined

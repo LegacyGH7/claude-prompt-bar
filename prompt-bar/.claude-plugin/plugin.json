@@ -1,17 +1,20 @@
 {
   "name": "prompt-bar",
-  "version": "0.9.5",
+  "version": "0.9.6",
+  "engines": {
+    "claude-code": ">=2.1.333"
+  },
   "author": {
     "name": "Prompt Bar"
   },
-  "description": "One bar above the prompt: context, 5-hour and 7-day usage rings, prompt cache timer, Fix Text and Master prompt buttons with Undo, and a Side chat button.",
+  "description": "One bar above the prompt: context, 5-hour and 7-day usage rings, prompt cache timer, Fix Text and Master prompt (Standard or Advanced) with Undo, and a Side chat button.",
   "homepage": "https://github.com/LegacyGH7/claude-prompt-bar",
   "repository": "https://github.com/LegacyGH7/claude-prompt-bar",
   "userConfig": {
     "model": {
       "type": "string",
       "title": "Master prompt model",
-      "description": "The model that rewrites your draft when you press Master prompt: Fable 5.2 unless you choose another. opus, sonnet and haiku follow the newest of each; a claude- name keeps that one version.",
+      "description": "The model that rewrites your draft when you press Master prompt, Standard or Advanced: Fable 5.2 unless you choose another. opus, sonnet and haiku follow the newest of each; a claude- name keeps that one version. With the frame off, a choice made in Model/Effort goes before this until you change this option.",
       "default": "claude-fable-5-2",
       "options": [
         "opus",
@@ -37,7 +40,7 @@
     "effort": {
       "type": "string",
       "title": "Master prompt reasoning",
-      "description": "How hard that model thinks. Higher is slower and uses more of your limits. A model without reasoning levels ignores it.",
+      "description": "How hard that model thinks. Higher is slower and uses more of your limits. A model without reasoning levels ignores it. With the frame off, a choice made in Model/Effort goes before this until you change this option.",
       "default": "medium",
       "options": [
         "low",
@@ -50,7 +53,7 @@
     "fixModel": {
       "type": "string",
       "title": "Fix Text model",
-      "description": "The model that corrects your draft when you press Fix Text: Opus 5.6 unless you choose another. Sonnet or Haiku is quicker and uses less of your limits.",
+      "description": "The model that corrects your draft when you press Fix Text: Opus 5.6 unless you choose another. Sonnet or Haiku uses less of your limits. With the frame off, a choice made in Model/Effort goes before this until you change this option.",
       "default": "claude-opus-5-6",
       "options": [
         "opus",
@@ -82,7 +85,7 @@
     "frame": {
       "type": "boolean",
       "title": "Frame around the bar (desktop app)",
-      "description": "Off: the bar in the desktop app has no frame and floats above the message box, on the dark theme's background. Its rings are characters there, and chat text passes behind it.",
+      "description": "Off: the bar in the desktop app has no frame and floats above the message box, on the app's page color (see the next option). Chat text passes behind it.",
       "default": true
     },
     "look": {

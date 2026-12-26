@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import type { EngineInterface } from 'claude-code'
 
-import { apply, check, installed, isNewer, load } from '../hooks/update'
+import { apply, check, installed, isNewer, load, Unsure } from '../hooks/update'
 
 const CACHE = 'C:\\Users\\a\\.claude\\plugins\\cache\\prompt-bar-share\\prompt-bar\\0.4.0'
 const EXE = 'C:\\Users\\René\\native-binary\\claude.exe'
@@ -176,6 +176,12 @@ test('a marketplace that lags the release is not called installed, and a newer v
   const w = engine()
   w.state.list = JSON.stringify([{ id: ID, version: '0.4.0' }])
   await expect(apply(w.$, '0.5.0')).rejects.toThrow('0.5.0 yet')
+  // Nothing moved, and it is not one of those that leave the person to look for themselves.
+  expect(await apply(w.$, '0.5.0').catch((error: unknown) => error instanceof Unsure)).toBe(false)
+  // A version on the way there is installed all the same: its number comes back, not a failure.
+  const between = engine()
+  between.state.list = JSON.stringify([{ id: ID, version: '0.4.9' }])
+  expect(await apply(between.$, '0.5.0')).toBe('0.4.9')
   const ahead = engine()
   ahead.state.list = JSON.stringify([{ id: ID, version: '0.5.1' }])
   expect(await apply(ahead.$, '0.5.0')).toBe('0.5.1')
@@ -240,8 +246,11 @@ test('each interrupted or failed step stops immediately with safe, specific feed
     for (let step = 1; step <= messages.length; step++) {
       const w = engine()
       w.state[mode] = step
-      const message = await apply(w.$, '0.5.0').catch((error: Error) => error.message)
+      const error = await apply(w.$, '0.5.0').then(() => new Error('no failure'), (error: Error) => error)
+      const message = error.message
       expect(message).toContain(messages[step - 1]!)
+      // From the update command on, a new version may be on disk whatever went wrong.
+      expect(error instanceof Unsure).toBe(step >= 4)
       expect(message.includes(SECRET)).toBe(false)
       expect(w.ran.length).toBe(step)
       expect(w.writes).toEqual([])

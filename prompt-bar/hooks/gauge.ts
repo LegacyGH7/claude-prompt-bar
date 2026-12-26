@@ -7,11 +7,13 @@ export const RED = '#e0433a'
 type Stretch = { from: number; to: number; color: string }
 
 export type Marks = { yellow: number; red: number }
-/** A chat is compacted before its window is full, so its ring warns earlier than the two limits. */
-export const CONTEXT: Marks = { yellow: 60, red: 80 }
-export const LIMIT: Marks = { yellow: 70, red: 90 }
+/** Every ring: green up to and including 50%, yellow past it, red at 80% and past it. */
+export const CONTEXT: Marks = { yellow: 50, red: 80 }
+export const LIMIT: Marks = CONTEXT
 
-export const level = (percent: number, at: Marks) => (percent >= at.red ? RED : percent >= at.yellow ? YELLOW : GREEN)
+/** Judged by the whole number the reader sees beside the ring. */
+export const level = (percent: number, at: Marks) =>
+  Math.round(percent) >= at.red ? RED : Math.round(percent) > at.yellow ? YELLOW : GREEN
 
 const filled = (all: Stretch[], full: number) =>
   all.map(one => ({ ...one, to: Math.min(full, one.to) })).filter(one => one.to > one.from)
@@ -21,8 +23,8 @@ export const stretches = (percent: number, at: Marks) =>
   filled(
     [
       { from: 0, to: at.yellow, color: GREEN },
-      { from: at.yellow, to: at.red, color: YELLOW },
-      { from: at.red, to: 100, color: RED },
+      { from: at.yellow, to: at.red - 1, color: YELLOW },
+      { from: at.red - 1, to: 100, color: RED }, // so that 80% itself already ends in red
     ],
     Math.min(100, Math.max(0, percent)),
   )
@@ -78,10 +80,28 @@ export const FOLD_HEIGHT = 20
 export const chevron = (isShut: boolean) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="20" viewBox="0 0 10 20"><path d="${isShut ? 'M3 6 7 10 3 14' : 'M1 8 5 12 9 8'}" fill="none" stroke="#a6a6a6" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`
 
-// Undo, a square of its own beside the button it belongs to: white while there is something to take back, asleep otherwise.
+// Undo, a square of its own beside the button it belongs to: bright while there is something to take back, asleep otherwise.
 export const UNDO_SIZE = 28
-export const undoSquare = (isLit: boolean) => {
-  const ink = isLit ? '#252525' : '#6d6d6d'
+/** The square and its arrow in each of the app's looks, as the frameless bar has them: lit, then asleep. */
+export const UNDO = {
+  dark: { lit: ['#f4f4f4', '#252525'], asleep: ['#363636', '#6d6d6d'] },
+  light: { lit: ['#242424', '#ffffff'], asleep: ['#ececec', '#9c9c9c'] },
+} as const
+/**
+ * The app does not tell a plugin which look it is in. With no look named the square has to read on a dark page and
+ * on a white one: asleep it is the same faint gray as a ring's track, and lit it is a white square with a dark arrow
+ * and a gray outline, which is the bright one on a dark page and still a drawn button on a white one.
+ */
+export const undoSquare = (isLit: boolean, look?: 'dark' | 'light') => {
+  const arrow = (ink: string, more = '') =>
+    `<path transform="translate(5.6 6.6)" d="M7 1 .8 6.8 7 12.6V9.3c4 0 6.700 1.200 9 4.500C15.400 8.600 12.400 4.700 7 4.300Z" fill="${ink}" stroke="${ink}" stroke-width="0.9" stroke-linejoin="round"${more}/>`
+  const picture = (inside: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 28 28">${inside}</svg>`
+  if (look !== undefined) {
+    const [ground, ink] = UNDO[look][isLit ? 'lit' : 'asleep']
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 28 28"><rect width="28" height="28" rx="7" fill="${isLit ? '#f4f4f4' : '#363636'}"/><path transform="translate(5.6 6.6)" d="M7 1 .8 6.8 7 12.6V9.3c4 0 6.700 1.200 9 4.500C15.400 8.600 12.400 4.700 7 4.300Z" fill="${ink}" stroke="${ink}" stroke-width="0.9" stroke-linejoin="round"/></svg>`
+    return picture(`<rect width="28" height="28" rx="7" fill="${ground}"/>${arrow(ink)}`)
+  }
+  if (isLit) return picture(`<rect x="0.5" y="0.5" width="27" height="27" rx="6.5" fill="#f4f4f4" stroke="#8a8a8a" stroke-opacity="0.6"/>${arrow('#252525')}`)
+
+  return picture(`<rect width="28" height="28" rx="7" fill="#8a8a8a" fill-opacity="0.2"/>${arrow('#8a8a8a', ' fill-opacity="0.75" stroke-opacity="0.75"')}`)
 }

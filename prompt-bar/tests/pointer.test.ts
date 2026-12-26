@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
-import Bar, { STEPS } from '../hooks/bar'
+import Bar, { AWAY_MS, REST_MS, STEPS, TICK_MS } from '../hooks/bar'
 import Side, { BUTTON } from '../hooks/side'
-import { CARD, card, chips, type FloatProps, hit, layout, LIFT, PANEL, PANEL_WIDTH, ROWS } from '../hooks/float'
+import { CARD, card, chips, type FloatProps, hit, layout, LIFT, PANEL, PANEL_WIDTH, rise, ROWS } from '../hooks/float'
 
 const props = (columns = 115, isOpen = false): FloatProps => ({
   columns, isShut: false, tone: 'dark', gauges: [], cache: { label: 'cache cold', part: 0 },
@@ -43,6 +43,9 @@ function mount(p: FloatProps, side = false, redraw = true) {
 
   return { posts, timers, surface, click, send, tick, draw, middle }
 }
+
+// Long enough on a family of Master prompt's row for its card to open.
+const rest = (h: ReturnType<typeof mount>) => { for (let i = 0; i <= REST_MS / TICK_MS; i++) h.tick() }
 
 for (const redraw of [true, false]) {
   const mode = redraw ? 'redraw after each event' : 'events before redraw'
@@ -137,17 +140,25 @@ test('chooser animation state stays with its client and closes once', () => {
 
 test('partially covered Fix chips have no clickable tails under the Master card', () => {
   const p = props(115, true)
+  p.chooser.fix.model = 'opus' // a model that takes every level, so the level chips can be pressed
   const h = mount(p)
   for (let i = 0; i < STEPS; i++) h.tick()
   const panel = chips(p.chooser)
   const left = p.columns - panel.width
-  const anchor = panel.chips.find(a => a.id === 'pick:master:model:opus')!
+  const anchor = panel.chips.find(a => a.id === 'pick:master:model:sonnet')!
   h.send('move', left + anchor.x + 1, CARD.rows + anchor.y + 0.5)
-  expect(h.surface.state.card.family).toBe('Opus')
-  h.click(left + 16.05, CARD.rows + 0.8)
+  rest(h)
+  expect(h.surface.state.card.family).toBe('Sonnet')
+  // A chip of Fix Text's row that the card covers in part: its tail still shows beside the card.
+  const shown = card(p.chooser, { job: 'master', family: 'Sonnet' }, panel)!
+  const end = shown.x + shown.width
+  const tail = panel.chips.find(a => a.y === PANEL.pad && a.x < end && a.x + a.width > end)!
+  expect(tail.id).toBe('pick:fix:effort:low')
+  const x = left + (end + tail.x + tail.width) / 2
+  h.click(x, CARD.rows + 0.8)
   expect(h.posts).toEqual([])
-  h.click(left + 16.05, CARD.rows + 0.8)
-  expect(h.posts).toEqual(['pick:fix:model:opus'])
+  h.click(x, CARD.rows + 0.8)
+  expect(h.posts).toEqual([tail.id])
 })
 
 test('the first Master card and its right edges line up after the name column', () => {
@@ -159,6 +170,7 @@ test('the first Master card and its right edges line up after the name column', 
   expect(shown.x).toBe(0.8 + PANEL.name)
   const left = p.columns - panel.width
   h.send('move', left + shown.anchor.x + 1, CARD.rows + shown.anchor.y + 0.5)
+  rest(h)
   for (const chip of shown.chips) h.click(left + chip.x + chip.width - 0.05, CARD.rows + chip.y + 0.5)
   expect(h.posts).toEqual(shown.chips.map(a => a.id))
 })
@@ -197,3 +209,154 @@ test('extreme widths and long folded notices never leave a partial target', () =
   expect(layout(p).some(a => a.kind === 'button' && a.label === '↑ Update')).toBe(true)
 })
 
+
+// The panel standing open, and where a chip of it is in the region.
+function opened(p: FloatProps) {
+  const h = mount(p)
+  for (let i = 0; i < STEPS; i++) h.tick()
+  const panel = chips(p.chooser)
+  const [left, top] = [p.columns - panel.width, rise(p) - PANEL.rows]
+  const at = (id: string): [number, number] => {
+    const chip = panel.chips.find(one => one.id === id)!
+    return [left + chip.x + chip.width / 2, top + chip.y + PANEL.row / 2]
+  }
+  const wait = (ms: number) => { for (let i = 0; i < Math.ceil(ms / TICK_MS); i++) h.tick() }
+
+  return { ...h, panel, left, top, at, wait, isClosing: () => h.surface.state.isClosing === true }
+}
+
+test('going up from the bar to a model of Fix Text passes over Master prompt\'s row, and no card opens in the way', () => {
+  const h = opened(props(115, true))
+  const [x, y] = h.at('pick:fix:model:sonnet')
+  // Up from the bar's own rows in small steps, quicker than a rest on any of them.
+  for (let at = rise(props(115, true)) + ROWS / 2; at > y; at -= 0.2) {
+    h.send('move', x, at)
+    h.tick()
+    expect(h.surface.state.card?.job).not.toBe('master')
+  }
+  h.click(x, y)
+  expect(h.posts).toEqual(['pick:fix:model:sonnet'])
+})
+
+test('a double click on a model picks it, and leaves the panel open', () => {
+  const h = opened(props(115, true))
+  h.click(...h.at('pick:fix:model:opus'))
+  h.click(...h.at('pick:fix:model:opus'))
+  h.wait(300)
+  expect(new Set(h.posts)).toEqual(new Set(['pick:fix:model:opus']))
+  expect(h.isClosing()).toBe(false)
+})
+
+test('a press beside the panel or in the clear strip over it shuts it, and one on it does not', () => {
+  const beside = (h: ReturnType<typeof opened>): [string, number, number][] => [
+    ['left of the panel', h.left / 2, h.top + 1],
+    ['over the panel', h.left + h.panel.width - 1, CARD.rows / 2],
+  ]
+  for (let i = 0; i < 2; i++) {
+    const h = opened(props(115, true))
+    const [, x, y] = beside(h)[i]!
+    h.click(x, y)
+    h.wait(TICK_MS * (STEPS + 3))
+    expect(h.posts).toEqual(['chooser-shut'])
+  }
+  // The panel's own ground, between two chips, is no way out of it.
+  const h = opened(props(115, true))
+  h.click(h.left + 0.2, h.top + 0.1)
+  h.wait(TICK_MS * (STEPS + 3))
+  expect(h.posts).toEqual([])
+})
+
+test('Fix Text\'s card stands in the strip over the panel: a press on it picks, and one beside it shuts the panel', () => {
+  const p = props(115, true)
+  for (const isOnCard of [true, false]) {
+    const h = opened(p)
+    h.send('move', ...h.at('pick:fix:model:sonnet'))
+    const shown = card(p.chooser, h.surface.state.card, h.panel)!
+    expect(shown.job).toBe('fix')
+    const chip = shown.chips.at(-1)!
+    if (isOnCard) h.click(h.left + chip.x + chip.width / 2, h.top + chip.y + 0.5)
+    else h.click(h.left + (shown.x > 2 ? shown.x - 1 : shown.x + shown.width + 1), h.top + chip.y + 0.5)
+    h.wait(TICK_MS * (STEPS + 3))
+    expect(h.posts).toEqual([isOnCard ? chip.id : 'chooser-shut'])
+  }
+})
+
+test('the panel shuts two seconds after the pointer has left, also when it left before the panel was there', () => {
+  // It leaves the open panel, and comes back in time.
+  const back = opened(props(115, true))
+  back.send('leave', 0, 0)
+  back.wait(AWAY_MS - 200)
+  back.send('move', ...back.at('pick:fix:model:opus'))
+  back.wait(AWAY_MS + 500)
+  expect(back.posts).toEqual([])
+  back.send('leave', 0, 0)
+  back.wait(AWAY_MS + TICK_MS * (STEPS + 3))
+  expect(back.posts).toEqual(['chooser-shut'])
+  // It presses Model/Effort and is gone before the bar is drawn again with its panel.
+  const p = props()
+  const gone = mount(p)
+  gone.click(gone.middle('chooser'))
+  gone.send('leave', 0, 0)
+  p.chooser.isOpen = true
+  gone.draw()
+  for (let i = 0; i < (AWAY_MS / TICK_MS) + 2 * STEPS + 5; i++) gone.tick()
+  expect(gone.posts).toEqual(['chooser', 'chooser-shut'])
+  // One that stays where it pressed keeps its panel.
+  const q = props()
+  const stays = mount(q)
+  stays.click(stays.middle('chooser'))
+  q.chooser.isOpen = true
+  stays.draw()
+  for (let i = 0; i < 2 * AWAY_MS / TICK_MS; i++) stays.tick()
+  expect(stays.posts).toEqual(['chooser'])
+})
+
+test('with too little room over the panel there is no card and no strip, and the panel itself works', () => {
+  const p = props(115, true)
+  p.chooser.isLow = true
+  const h = opened(p)
+  expect(rise(p)).toBe(PANEL.rows)
+  expect(h.top).toBe(0)
+  h.send('move', ...h.at('pick:fix:model:sonnet'))
+  h.wait(REST_MS * 2)
+  expect(h.surface.state.card).toBeUndefined()
+  h.click(...h.at('pick:fix:model:sonnet'))
+  h.click(...h.at('pick:master:effort:high'))
+  expect(h.posts).toEqual(['pick:fix:model:sonnet', 'pick:master:effort:high'])
+})
+
+test('every piece of the bar stays in its place while a button works', () => {
+  const room = { fix: { long: 8, short: 4 }, master: { long: 13, short: 6 } }
+  const places = (p: FloatProps) => layout({ ...p, room }).map(one => `${one.kind} ${one.x} ${one.width}`)
+  for (let columns = 20; columns <= 160; columns++) for (const lit of [null, 'fix', 'master'] as const) {
+    const waiting = { ...props(columns), lit }
+    expect(places({ ...waiting, fix: { long: '■ Stop', short: 'Stop' } })).toEqual(places(waiting))
+    expect(places({ ...waiting, master: { long: '■ Stop', short: '■ Stop' } })).toEqual(places(waiting))
+  }
+})
+
+test('a rewrite that lights its Undo takes no ring and no update from the bar', () => {
+  const ring = (name: string) => ({ name, shown: '100%', percent: 100, at: [65, 80, 90] }) as unknown as FloatProps['gauges'][number]
+  const room = { fix: { long: 8, short: 4 }, master: { long: 13, short: 6 } }
+  for (const update of [null, { long: '↑ Update to 0.9.6', short: '↑ Update', isNote: false }]) for (let columns = 26.75; columns <= 160; columns += 0.25) {
+    const p = { ...props(columns), gauges: [ring('context'), ring('5h'), ring('7d')], modes: { isOpen: false, chosen: null }, room, update }
+    // All but the Undos and Model/Effort's mark, which give their room to each other.
+    const kinds = (lit: FloatProps['lit']) => layout({ ...p, lit }).filter(one => one.kind !== 'undo' && one.kind !== 'chooser').map(one => ('id' in one ? one.id : one.kind)).join(' ')
+    expect(`${columns}: ${kinds('fix')}`).toBe(`${columns}: ${kinds(null)}`)
+    expect(`${columns}: ${kinds('master')}`).toBe(`${columns}: ${kinds(null)}`)
+  }
+})
+
+test('the fullest drawing stays well inside what the app takes: three rings at 96%, the panel and a card open', () => {
+  const p = props(130, true)
+  p.gauges = ['context', '5h', '7d'].map(name => ({ name, shown: '96%', percent: 96, at: [65, 80, 90] })) as unknown as FloatProps['gauges']
+  p.cache = { label: 'cache 60m', part: 1 }
+  p.lit = 'master'
+  p.modes = { isOpen: false, chosen: 'standard' }
+  p.update = { long: '↑ Update to 10.10.10', short: '↑ Update', isNote: false }
+  const h = opened(p)
+  h.send('move', ...h.at('pick:fix:model:opus'))
+  expect(h.surface.state.card).toBeDefined()
+  // The app drops a drawing past 100,000 characters, and the bar with it.
+  expect(JSON.stringify(h.draw()).length).toBeLessThan(70_000)
+})

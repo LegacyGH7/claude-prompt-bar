@@ -1,11 +1,11 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
 
 import { grew, lost } from '../hooks/fix'
-import { STEPS, TICK_MS } from '../hooks/bar'
+import { REST_MS, STEPS, TICK_MS } from '../hooks/bar'
 import { BLEED, CARD, card, chips, efforts, fit, hit, layout, LIFT, MODELS, offers, PAD, PALETTES, PANEL, RING, ringRows, ROWS, START, version, WIDER } from '../hooks/float'
-import { cell, CONTEXT, GREEN, left, LIMIT, line, RED, ring, share, stretches, YELLOW } from '../hooks/gauge'
+import { cell, CONTEXT, GREEN, left, level, LIMIT, line, RED, ring, share, stretches, YELLOW } from '../hooks/gauge'
 import { ask, clean, isCut, parts, same, SYSTEM } from '../hooks/master'
-import { fell, rose, stand } from '../hooks/stand'
+import { calm, CALM_TICKS, fell, RETRY_MS, rose, stand } from '../hooks/stand'
 import { register, rewrite } from '../hooks/register'
 
 const BAND = {
@@ -22,6 +22,9 @@ const BAND = {
   },
 } as const
 const SURFACES = ['terminal', 'desktop', 'vscode', 'mobile'] as const
+// The terminal's bar stands on one row, which takes more columns for the same words: it is asked at a width with room for every one.
+// The arrow beside Master prompt takes up to three columns, two more than BAND has to spare.
+const bandOf = <S extends (typeof SURFACES)[number]>(surface: S) => ({ ...BAND, props: { ...BAND.props, bodyColumns: surface === 'terminal' ? 120 : 102 }, surface })
 const MINUTE = 60_000
 
 type World = {
@@ -57,7 +60,7 @@ function world(on: Parameters<Parameters<typeof test>[1] & ((...a: any[]) => unk
       promptCache: { isWarm: true, expiresAt: 53 * MINUTE, ttl: '1h' },
     },
     answer: () => ({ isAnswered: true, text: 'Build an outstanding landing page.', usage: {} }),
-    store: {},
+    store: { 'master.mode': 'standard' }, // picked before: with nothing picked, Master prompt asks first (mode.test.tsx)
     breakdowns: [],
     release: 'v0.4.0',
     asked: [],
@@ -129,7 +132,7 @@ for (const surface of SURFACES) {
       const clock = mock.clock(on)
       const w = world(on)
       await $.session.start({ cwd: '/', surface, isInteractive: true })
-      const ui = await $.ui.mount({ ...BAND, surface })
+      const ui = await $.ui.mount(bandOf(surface))
       expect(await words(ui)).toEqual(['12% context', '74% 5h', '95% 7d', 'warm 53m cache'])
       await clock.advance(10 * MINUTE)
       expect((await words(ui))[3]).toBe('warm 43m cache')
@@ -142,7 +145,7 @@ for (const surface of SURFACES) {
     test('a fresh session has no numbers yet', async ($, on) => {
       mock.clock(on)
       world(on, { usage: { startedAt: 0, context: { window: 200_000 }, rateLimits: [] } })
-      const ui = await $.ui.mount({ ...BAND, surface })
+      const ui = await $.ui.mount(bandOf(surface))
       expect(await words(ui)).toEqual(['– context', '– 5h', '– 7d', '– cache'])
       await ui.unmount()
     })
@@ -150,7 +153,7 @@ for (const surface of SURFACES) {
     test('Master prompt rewrites the draft in the box, Undo brings it back', async ($, on) => {
       mock.clock(on)
       const w = world(on)
-      const ui = await $.ui.mount({ ...BAND, surface })
+      const ui = await $.ui.mount(bandOf(surface))
       expect(await lit(ui)).toEqual([])
       await ui.press({ key: 'master' })
       expect(w.calls.length).toBe(1)
@@ -168,7 +171,7 @@ for (const surface of SURFACES) {
     test('Fix Text tidies the draft with its own model and sends only the draft', async ($, on) => {
       mock.clock(on)
       const w = world(on, { draft: 'fix teh menu and make the button 20px', answer: () => ({ isAnswered: true, text: '1. Fix the menu.\n2. Make the button 20px.', usage: {} }) })
-      const ui = await $.ui.mount({ ...BAND, surface })
+      const ui = await $.ui.mount(bandOf(surface))
       const buttons = (await ui.findAll({ type: 'Button' })).map((one: any) => one.key).filter((key: string) => !key.startsWith('undo-'))
       expect(buttons.indexOf('fix')).toBe(buttons.indexOf('master') - 1)
       expect((await ui.find({ key: 'fix' }))?.text).toContain('Fix Text')
@@ -183,7 +186,7 @@ for (const surface of SURFACES) {
     test('Undo goes back one press at a time', async ($, on) => {
       mock.clock(on)
       const w = world(on, { draft: 'teh page' })
-      const ui = await $.ui.mount({ ...BAND, surface })
+      const ui = await $.ui.mount(bandOf(surface))
       w.answer = () => ({ isAnswered: true, text: 'The page.', usage: {} })
       await ui.press({ key: 'fix' })
       w.answer = () => ({ isAnswered: true, text: 'Build an excellent page.', usage: {} })
@@ -200,9 +203,9 @@ for (const surface of SURFACES) {
     })
 
     test('Master prompt says so when it left the draft alone, and a second press rewrites it anyway', async ($, on) => {
-      mock.clock(on)
+      const clock = mock.clock(on)
       const w = world(on, { draft: 'yes' })
-      const ui = await $.ui.mount({ ...BAND, surface })
+      const ui = await $.ui.mount(bandOf(surface))
       w.answer = () => ({ isAnswered: true, text: '<kept>It is a reply, with nothing in it to deepen.</kept>', usage: {} })
       await ui.press({ key: 'master' })
       expect(w.draft).toBe('yes')
@@ -212,6 +215,7 @@ for (const surface of SURFACES) {
       expect(w.logs.at(-1)).toContain('did not rewrite your draft')
       expect(await lit(ui)).toEqual([])
       expect(w.calls.at(-1)!.prompt).not.toContain('pressed again')
+      await clock.advance(1_000) // sooner it would be a double click
       w.answer = () => ({ isAnswered: true, text: '<prompt>\nYes: go ahead and build it, then show me it working.\n</prompt>', usage: {} })
       await ui.press({ key: 'master' })
       expect(w.calls.at(-1)!.prompt).toContain('The person pressed again.')
@@ -223,7 +227,7 @@ for (const surface of SURFACES) {
     test('a Master prompt that comes back the same as the draft is not called a rewrite', async ($, on) => {
       mock.clock(on)
       const w = world(on, { draft: 'Concept C' })
-      const ui = await $.ui.mount({ ...BAND, surface })
+      const ui = await $.ui.mount(bandOf(surface))
       w.answer = () => ({ isAnswered: true, text: '<prompt>\nconcept  c\n</prompt>', usage: {} })
       await ui.press({ key: 'master' })
       expect(w.draft).toBe('Concept C')
@@ -236,13 +240,14 @@ for (const surface of SURFACES) {
     test('each button has its own Undo, and outside the terminal nothing moves when it lights up', async ($, on) => {
       mock.clock(on)
       const w = world(on, { draft: 'teh page', answer: () => ({ isAnswered: true, text: 'The page.', usage: {} }) })
-      const ui = await $.ui.mount({ ...BAND, surface })
+      const ui = await $.ui.mount(bandOf(surface))
       const buttons = async () => (await ui.findAll({ type: 'Button' })) as any[]
       const keys = async () => (await buttons()).map(one => one.key).filter(key => key !== 'fold')
-      const all = ['undo-fix', 'fix', 'undo-master', 'master']
-      // Only the terminal hides an Undo that cannot act.
+      const all = ['undo-fix', 'fix', 'undo-master', 'master', 'modes']
+      // The terminal has one Undo, beside the button it would undo, dim until it can act: it is there to take its key.
       const isTerminal = surface === 'terminal'
-      expect(await keys()).toEqual(isTerminal ? ['fix', 'master'] : all)
+      expect(await keys()).toEqual(isTerminal ? ['undo-fix', 'fix', 'master', 'modes'] : all)
+      expect(await lit(ui)).toEqual([])
       if (!isTerminal) {
         await ui.press({ key: 'undo-fix' })
         await ui.press({ key: 'undo-master' })
@@ -250,14 +255,14 @@ for (const surface of SURFACES) {
       }
       await ui.press({ key: 'fix' })
       expect(w.draft).toBe('The page.')
-      expect(await keys()).toEqual(isTerminal ? ['undo-fix', 'fix', 'master'] : all)
+      expect(await keys()).toEqual(isTerminal ? ['undo-fix', 'fix', 'master', 'modes'] : all)
       expect(await lit(ui)).toEqual(['undo-fix'])
       if (!isTerminal) {
         await ui.press({ key: 'undo-master' })
         expect(w.draft).toBe('The page.')
       }
       const asDrawn = JSON.stringify(await buttons())
-      expect((asDrawn.match(/"hotkey":"."/g) ?? []).length).toBe(surface === 'terminal' ? 4 : 0)
+      expect((asDrawn.match(/"hotkey":"."/g) ?? []).length).toBe(surface === 'terminal' ? 5 : 0)
       expect(asDrawn.includes('"variant":"primary"')).toBe(surface !== 'desktop')
       await ui.press({ key: 'undo-fix' })
       expect(w.draft).toBe('teh page')
@@ -266,20 +271,22 @@ for (const surface of SURFACES) {
     })
 
     test('Fix Text that changes a number or answers the text leaves the draft alone', async ($, on) => {
-      mock.clock(on)
+      const clock = mock.clock(on)
       const w = world(on, { draft: 'set it too 45 pls' })
-      const ui = await $.ui.mount({ ...BAND, surface })
+      const ui = await $.ui.mount(bandOf(surface))
       w.answer = () => ({ isAnswered: true, text: 'Set it to 54, please.', usage: {} })
       await ui.press({ key: 'fix' })
       expect(w.draft).toBe('set it too 45 pls')
       expect(w.toasts[0]).toContain('45')
       expect(w.logs.join('\n')).toContain('Set it to 54')
+      await clock.advance(1_000) // sooner it would be a double click
       w.answer = () => ({ isAnswered: true, text: `Sure, 45 it is. ${'Here is how. '.repeat(20)}`, usage: {} })
       await ui.press({ key: 'fix' })
       expect(w.draft).toBe('set it too 45 pls')
+      await clock.advance(1_000)
       w.answer = () => ({ isAnswered: true, text: 'set it too 45 pls', usage: {} })
       await ui.press({ key: 'fix' })
-      expect(w.toasts[2]).toBe('Nothing to fix.')
+      expect(w.toasts[2]).toBe('No changes made.')
       expect(await lit(ui)).toEqual([])
       await ui.unmount()
     })
@@ -287,7 +294,7 @@ for (const surface of SURFACES) {
     test('an empty box or a command never reaches the model', async ($, on) => {
       mock.clock(on)
       const w = world(on, { draft: '  ' })
-      const ui = await $.ui.mount({ ...BAND, surface })
+      const ui = await $.ui.mount(bandOf(surface))
       await ui.press({ key: 'master' })
       w.draft = '/compact'
       await ui.press({ key: 'master' })
@@ -304,7 +311,7 @@ for (const surface of SURFACES) {
         w.draft = 'make a landing page, in blue'
         return { isAnswered: true, text: 'Better.', usage: {} }
       }
-      const ui = await $.ui.mount({ ...BAND, surface })
+      const ui = await $.ui.mount(bandOf(surface))
       await ui.press({ key: 'master' })
       expect(w.draft).toBe('make a landing page, in blue')
       expect(w.copied).toEqual([])
@@ -313,15 +320,16 @@ for (const surface of SURFACES) {
     })
 
     test('a failed call leaves the draft alone and the button ready', async ($, on) => {
-      mock.clock(on)
+      const clock = mock.clock(on)
       const w = world(on, { answer: () => ({ isAnswered: false, reason: 'api-error', status: 529, error: 'overloaded', usage: {} }) })
-      const ui = await $.ui.mount({ ...BAND, surface })
+      const ui = await $.ui.mount(bandOf(surface))
       await ui.press({ key: 'master' })
       expect(w.draft).toBe('make a landing page')
       expect(w.toasts[0]).toContain('529')
       expect(w.toasts[0]).toContain('overloaded')
       expect(w.logs[0]).toContain('529')
       expect((await ui.find({ key: 'master' }))?.text).toContain('Master prompt')
+      await clock.advance(1_000) // sooner it would be a double click
       w.answer = () => ({ isAnswered: true, text: '<prompt>Build a page.</prompt>', usage: {} })
       await ui.press({ key: 'master' })
       expect(w.draft).toBe('Build a page.')
@@ -331,7 +339,7 @@ for (const surface of SURFACES) {
     test('a partial Master reply never replaces the draft', async ($, on) => {
       mock.clock(on)
       const w = world(on, { answer: () => ({ isAnswered: true, text: '<kept>Partial', usage: {} }) })
-      const ui = await $.ui.mount({ ...BAND, surface })
+      const ui = await $.ui.mount(bandOf(surface))
       await ui.press({ key: 'master' })
       expect(w.draft).toBe('make a landing page')
       expect(w.logs[0]).toContain('incomplete')
@@ -367,7 +375,7 @@ test('links, paths, code, mentions and numbers must survive a fix', () => {
 test('in the terminal a mark stands where the cache is now', async ($, on) => {
   const clock = mock.clock(on)
   const w = world(on)
-  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const ui = await $.ui.mount(bandOf('terminal'))
   const drawn = async () => (await ui.find({ type: 'Text', text: /┃/ }))?.text
   expect(await drawn()).toBe('━━━━━━━━━━┃─')
   await clock.advance(43 * MINUTE)
@@ -381,13 +389,14 @@ test('in the terminal a mark stands where the cache is now', async ($, on) => {
 test('a ring goes green, yellow, red along its length', () => {
   const colors = (percent: number, at: typeof LIMIT) => stretches(percent, at).map(one => one.color)
   expect(stretches(12, LIMIT)).toEqual([{ from: 0, to: 12, color: GREEN }])
-  expect(colors(69, LIMIT)).toEqual([GREEN])
-  expect(colors(74, LIMIT)).toEqual([GREEN, YELLOW])
-  expect(colors(82, CONTEXT)).toEqual([GREEN, YELLOW, RED])
+  for (const at of [CONTEXT, LIMIT]) {
+    expect([50, 51, 79, 80].map(n => colors(n, at))).toEqual([[GREEN], [GREEN, YELLOW], [GREEN, YELLOW], [GREEN, YELLOW, RED]])
+    expect([0, 50, 50.4, 50.5, 51, 79.4, 79.5, 80, 100].map(n => level(n, at))).toEqual([GREEN, GREEN, GREEN, YELLOW, YELLOW, YELLOW, RED, RED, RED])
+  }
   expect(stretches(100, LIMIT)).toEqual([
-    { from: 0, to: 70, color: GREEN },
-    { from: 70, to: 90, color: YELLOW },
-    { from: 90, to: 100, color: RED },
+    { from: 0, to: 50, color: GREEN },
+    { from: 50, to: 79, color: YELLOW },
+    { from: 79, to: 100, color: RED },
   ])
   expect(ring(undefined, LIMIT).match(/<circle/g)?.length).toBe(1)
 })
@@ -415,7 +424,7 @@ test('only green, yellow and red are ever drawn', () => {
 })
 
 test('Side chat puts /btw before the draft, takes it off again and leaves commands alone', async ($, on) => {
-  mock.clock(on)
+  const clock = mock.clock(on)
   const w = world(on, { draft: 'why is the sky blue' })
   const ui = await $.ui.mount({ ...BESIDE, surface: 'desktop' })
   const click = async () => {
@@ -426,6 +435,10 @@ test('Side chat puts /btw before the draft, takes it off again and leaves comman
   await click()
   expect(w.draft).toBe('/btw why is the sky blue')
   expect(w.calls.length).toBe(0)
+  // The second click of a double click leaves /btw where it is: only a press of its own takes it off.
+  await click()
+  expect(w.draft).toBe('/btw why is the sky blue')
+  await clock.advance(1_000)
   await click()
   expect(w.draft).toBe('why is the sky blue')
   w.draft = ''
@@ -489,9 +502,9 @@ const at = async ($: any, surface: string, bodyColumns: number) => {
 }
 
 for (const [surface, wide, middle, narrow] of [
-  ['desktop', 100, 96, 60],
-  ['vscode', 110, 95, 45],
-  ['mobile', 110, 95, 45],
+  ['desktop', 101, 99, 60],
+  ['vscode', 110, 98, 45],
+  ['mobile', 110, 98, 45],
 ] as const) {
   test(`${surface} gives up words, then long labels, and never cuts a text`, async ($, on) => {
     mock.clock(on)
@@ -519,15 +532,17 @@ for (const [surface, wide, middle, narrow] of [
 test('desktop keeps one line and one height from 71 columns up, whatever it is doing', async ($, on) => {
   mock.clock(on)
   world(on)
-  for (const columns of [71, 75, 76, 79, 80, 91, 95, 96, 97, 98, 120]) {
+  // The arrow beside Master prompt takes three columns from 74 up, but not at 76 to 78, where it would cost the cache line.
+  for (const columns of [71, 73, 74, 75, 76, 78, 79, 80, 82, 83, 91, 95, 98, 99, 100, 101, 120]) {
     const { drawn, labels, texts } = await at($, 'desktop', columns)
     expect(drawn).not.toContain('"flexWrap":"wrap"')
     expect(drawn).toContain('"height":2,')
-    expect(labels).toContain(columns < 96 ? 'Master' : 'Master prompt')
+    expect(labels).toContain(columns < 99 ? 'Master' : 'Master prompt')
+    expect(labels.includes('Standard or Advanced')).toBe(columns === 74 || columns === 75 || columns >= 79)
     // The first ring is "context" with room for it, "ctx" under that, and a bare number only at the narrowest.
-    expect(texts.includes('12% context')).toBe(columns >= 98)
-    expect(texts.includes('12% ctx')).toBe(columns >= 80 && columns < 98)
-    expect(texts.includes('12%')).toBe(columns < 80)
+    expect(texts.includes('12% context')).toBe(columns >= 101)
+    expect(texts.includes('12% ctx')).toBe(columns >= 83 && columns < 101)
+    expect(texts.includes('12%')).toBe(columns < 83)
     expect(drawn.includes('cache heat')).toBe(columns >= 76)
   }
   expect((await at($, 'desktop', 70)).drawn).toContain('"flexWrap":"wrap"')
@@ -540,7 +555,7 @@ for (const surface of ['vscode', 'mobile'] as const) {
     world(on)
     const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns: 120 }, surface })
     const buttons = async () => (await ui.findAll({ type: 'Button' })) as any[]
-    const labels = ['▾', '↶', 'Fix Text', '↶', 'Master prompt']
+    const labels = ['▾', '↶', 'Fix Text', '↶', 'Master prompt', '▾']
     expect((await buttons()).map(one => one.props.label)).toEqual(labels)
     await ui.press({ key: 'master' })
     expect((await buttons()).map(one => one.props.label)).toEqual(labels)
@@ -587,7 +602,7 @@ for (const surface of SURFACES) {
   test(`${surface}: the arrow folds the bar away and brings it back`, async ($, on) => {
     mock.clock(on)
     world(on)
-    const ui = await $.ui.mount({ ...BAND, surface })
+    const ui = await $.ui.mount(bandOf(surface))
     const keys = async () => ((await ui.findAll({ type: 'Button' })) as any[]).map(one => one.key)
     const open = await keys()
     expect(open[0]).toBe('fold')
@@ -619,7 +634,8 @@ const started = async ($: any, on: any, over: Partial<World> = {}, surface: (typ
   const w = world(on, over)
   await $.session.start({ cwd: '/', surface, isInteractive: true })
   await clock.advance(5_000)
-  const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns: 120 }, surface })
+  // The terminal's one row needs more columns before the notice has room for its whole words.
+  const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns: surface === 'terminal' ? 130 : 120 }, surface })
   return { w, ui }
 }
 
@@ -654,7 +670,7 @@ test('update checks can be turned off', { options: { updates: false } }, async (
 const FLOAT = { options: { frame: false } } as const
 const floated = async ($: any, surface = 'desktop') => {
   // The row is asked first: it tells the bar how wide the message box is.
-  const band = await $.ui.mount({ ...BAND, surface }).catch(() => undefined)
+  const band = await $.ui.mount(bandOf(surface as (typeof SURFACES)[number])).catch(() => undefined)
   const ui = await $.ui.mount({ ...BESIDE, surface: 'desktop' })
   const bar = (await ui.find({ key: 'bar' })) as any
 
@@ -674,7 +690,7 @@ test('with the frame off the desktop bar draws no row and floats as wide as the 
   const drawn = JSON.stringify(await ui.findAll({ type: 'Box' }))
   expect(drawn).toContain('"anchor":"above"')
   // Its left end stands on the message box's own: the box's width, and the gap the spot beside it starts with.
-  const wide = 100 * WIDER + PAD + BLEED
+  const wide = bandOf('desktop').props.bodyColumns * WIDER + PAD + BLEED
   expect(drawn).toContain(`"left":${-Math.round((wide + START) * 100) / 100},`)
   expect(drawn).toContain('"bottom":0')
   expect(bar.props.width).toBe(wide)
@@ -862,7 +878,7 @@ test('floating controls survive 60 busy desktop redraws and a long draft with at
 })
 
 test('the floating Master button can rewrite and undo after an overload', FLOAT, async ($, on) => {
-  mock.clock(on)
+  const clock = mock.clock(on)
   const w = world(on, { answer: () => ({ isAnswered: false, reason: 'api-error', status: 529, error: 'busy', usage: {} }) })
   const { ui, band } = await floated($)
   const click = async (key: string) => {
@@ -876,6 +892,7 @@ test('the floating Master button can rewrite and undo after an overload', FLOAT,
   expect(w.logs[0]).toContain('529')
   expect(w.draft).toBe('make a landing page')
   w.answer = () => ({ isAnswered: true, text: '<prompt>Build my bakery website.</prompt>', usage: {} })
+  await clock.advance(1_000) // sooner it would be a double click
   await click('master')
   expect(w.draft).toBe('Build my bakery website.')
   await click('undo-master')
@@ -907,7 +924,7 @@ function desktopHarness() {
   return { engine, timers, fire, render, tick(ms: number) { now += ms } }
 }
 
-test('90 simulated minutes of changing widths and usage, paired faults, recovery and fallback', async () => {
+test('90 simulated minutes of changing widths and usage, paired faults and recovery, never the framed bar', async () => {
   const h = desktopHarness()
   try {
     for (let i = 0; i < 1080; i++) {
@@ -916,15 +933,16 @@ test('90 simulated minutes of changing widths and usage, paired faults, recovery
       if (i % 270 === 10) {
         await h.fire('ui.fault', { module: 'hooks/bar.tsx' })
         await h.fire('ui.fault', { module: 'hooks/side.tsx' })
-        expect(h.timers.length).toBe(i < 810 ? 1 : 0)
+        expect(h.timers.length).toBe(1)
       }
-      if (i % 270 === 34 && i < 810) {
+      if (i % 270 === 34) {
         const timer = h.timers.shift()!
-        expect(timer.delay).toBe(120_000)
+        expect(timer.delay).toBe(RETRY_MS[Math.floor(i / 270)]!)
         timer.run()
       }
-      const down = i >= 820 || (i % 270 >= 10 && i % 270 < 34)
-      expect(await h.render(42 + i % 100)).toEqual([down, !down])
+      const down = i % 270 >= 10 && i % 270 < 34
+      // The harness has no calm ticks, so these are faults in a row: nothing each time, never the framed bar.
+      expect(await h.render(42 + i % 100)).toEqual([false, !down])
     }
   } finally {
     rose()
@@ -937,10 +955,11 @@ test('no missing bar when measurements fail or are not yet available', async () 
   h.engine.session.usage = async () => { throw new Error('metrics unavailable') }
   try {
     expect(await h.render(90)).toEqual([false, true])
+    stand.faults = 2
     await h.fire('ui.fault', { module: 'hooks/bar.tsx' })
-    expect(await h.render(90)).toEqual([true, false])
+    expect(await h.render(90)).toEqual([false, false])
     h.engine.session.usage = async () => ({})
-    expect(await h.render(90)).toEqual([true, false])
+    expect(await h.render(90)).toEqual([false, false])
     h.timers.shift()!.run()
     expect(await h.render(90)).toEqual([false, true])
   } finally {
@@ -969,16 +988,69 @@ test('the model sees the end of a long answer, where its options stand', () => {
   expect(asked.length).toBeLessThan(2600)
 })
 
-test('only the bar\'s own drawings count as its fault, and after three the framed bar stays', () => {
+test('a computer that stays busy never shows the framed bar: the frameless one is tried again each time', async () => {
+  const h = desktopHarness()
+  try {
+    for (let i = 0; i < 12; i++) {
+      await h.fire('ui.fault', { module: 'hooks/bar.tsx' })
+      await h.fire('ui.fault', { module: 'hooks/side.tsx' })
+      expect(await h.render(90)).toEqual([false, false])
+      expect(h.timers.length).toBe(1)
+      const timer = h.timers.shift()!
+      expect(timer.delay).toBeLessThanOrEqual(30_000)
+      timer.run()
+      expect(await h.render(90)).toEqual([false, true])
+    }
+  } finally {
+    rose()
+    stand.faults = 0
+  }
+})
+
+test('one slow moment never shows the framed bar: the frameless one is back in three seconds', async () => {
+  const h = desktopHarness()
+  try {
+    expect(await h.render(90)).toEqual([false, true])
+    await h.fire('ui.fault', { module: 'hooks/bar.tsx' })
+    await h.fire('ui.fault', { module: 'hooks/side.tsx' })
+    expect(await h.render(90)).toEqual([false, false])
+    const timer = h.timers.shift()!
+    expect(timer.delay).toBe(3000)
+    timer.run()
+    expect(await h.render(90)).toEqual([false, true])
+  } finally {
+    rose()
+    stand.faults = 0
+  }
+})
+
+test('faults far apart each count as the first; faults in a row wait longer, half a minute at most', () => {
+  try {
+    for (let day = 0; day < 10; day++) {
+      expect(fell('hooks/bar.tsx')).toBe(RETRY_MS[0])
+      rose()
+      for (let i = 0; i < CALM_TICKS; i++) calm()
+    }
+    for (const pause of [...RETRY_MS, 30_000, 30_000]) {
+      expect(fell('hooks/bar.tsx')).toBe(pause)
+      rose()
+      for (let i = 1; i < CALM_TICKS; i++) calm()
+    }
+  } finally {
+    rose()
+    stand.faults = 0
+  }
+})
+
+test('only the bar\'s own drawings count as its fault, and it is always tried again', () => {
   try {
     expect(fell('hooks/other.tsx')).toBeUndefined()
     expect(stand.isDown).toBe(false)
-    for (const module of ['hooks/bar.tsx', 'hooks/side.tsx', 'hooks/bar.tsx']) {
-      expect(fell(module)).toBe(true)
+    for (const pause of [...RETRY_MS, 30_000, 30_000]) {
+      expect(fell('hooks/bar.tsx')).toBe(pause)
+      expect(stand.isDown).toBe(true)
       rose()
     }
-    expect(fell('hooks/bar.tsx')).toBe(false)
-    expect(stand.isDown).toBe(true)
   } finally {
     rose()
     stand.faults = 0
@@ -987,7 +1059,7 @@ test('only the bar\'s own drawings count as its fault, and after three the frame
 
 test('one bar timeout reported for both clients spends only one retry', () => {
   try {
-    expect(fell('hooks/bar.tsx')).toBe(true)
+    expect(fell('hooks/bar.tsx')).toBe(RETRY_MS[0])
     expect(fell('hooks/side.tsx')).toBeUndefined()
     expect(stand.faults).toBe(1)
     expect(stand.isDown).toBe(true)
@@ -1066,7 +1138,7 @@ for (const surface of ['terminal', 'vscode', 'mobile'] as const) {
   test(`${surface}: the frame setting is the desktop app's alone`, FLOAT, async ($, on) => {
     mock.clock(on)
     world(on)
-    const ui = await $.ui.mount({ ...BAND, surface })
+    const ui = await $.ui.mount(bandOf(surface))
     expect(await ui.find({ type: 'Text', text: /5h/ })).not.toBeUndefined()
     await ui.unmount()
   })
@@ -1115,7 +1187,8 @@ describe('the floating bar lays itself out in cells', () => {
     for (const columns of [110, 95, 83]) expect(layout(props(columns)).filter(one => one.kind === 'divider').length).toBe(3)
     // "ctx" stays as the chooser's words and the long labels go, and is given up just before the cache line.
     for (const columns of [110, 100, 95, 86]) expect(text(layout(props(columns)))).toContain('|100% ctx|')
-    for (const columns of [85, 83, 68]) expect(text(layout(props(columns)))).toContain('|100%|')
+    // Under the panel's own width the chooser's mark goes, and for two columns "ctx" has its room once more.
+    for (const columns of [85, 84, 81, 68]) expect(text(layout(props(columns)))).toContain('|100%|')
     expect(layout(props(83)).map(one => one.kind)).toContain('cache')
     expect(text(layout(props(68)))).toContain('100% 5h')
     // Narrower still, the cache line goes, and its divider with it.
@@ -1152,7 +1225,9 @@ describe('the floating bar lays itself out in cells', () => {
     expect(hit(pieces, fix.x + 1, 0.2)).toBeUndefined()
     expect(hit(pieces, fix.x - 0.2, ROWS / 2)).toBeUndefined()
     expect(hit(pieces, BLEED + 0.8, 0.2)).toBe('fold')
-    expect(hit(pieces, BLEED - 0.5, 0.2)).toBeUndefined()
+    // The arrow is a thin target: the bar's left end beside it answers for it.
+    expect(hit(pieces, BLEED - 0.5, 0.2)).toBe('fold')
+    expect(hit(pieces, -0.1, 0.2)).toBeUndefined()
     // The readings start at the far left, right after the arrow.
     expect(pieces[1]!.kind).toBe('gauge')
     expect(pieces[1]!.x).toBeLessThan(BLEED + 2.5)
@@ -1450,8 +1525,11 @@ test('resting on a family shows its versions, one of them is picked from the car
   await over('pick:fix:effort:high')
   expect(await shown()).toBeUndefined()
 
-  // Master prompt's row: its card stands on Fix Text's row, which is drawn again once the card goes.
+  // Master prompt's row: its card stands on Fix Text's row, which is drawn again once the card goes. It covers
+  // chips there, so it opens only once the pointer has rested on the family.
   await over('pick:master:model:sonnet')
+  expect(await shown()).toBeUndefined()
+  await ui.advance(REST_MS + TICK_MS * 2)
   expect(await shown()).not.toBeUndefined()
   expect((await boxes()).some(one => one.key === 'lift')).toBe(false)
   // Master prompt was at xhigh, which Sonnet 4.6 does not take: it comes down to high.

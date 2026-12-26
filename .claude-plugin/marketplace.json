@@ -1,5 +1,6 @@
 {
   "name": "prompt-bar-share",
+  "description": "Prompt Bar: usage rings, a prompt cache timer and buttons that tidy or rewrite your draft, above the prompt.",
   "owner": {
     "name": "Prompt Bar"
   },

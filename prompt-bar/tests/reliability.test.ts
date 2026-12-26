@@ -12,14 +12,14 @@ function desktop() {
     calls: [] as any[], store: {} as Record<string, unknown>, draft: 'improve page',
     logs: [] as string[], messages: [] as string[], copies: [] as string[], draws: 0, fills: 0,
     usage: {} as any, answer: async (): Promise<any> => good, history: [] as unknown[],
-    every: new Set<Function>(), after: new Set<Function>(),
+    every: new Set<Function>(), after: new Set<Function>(), now: 5000,
   }
   const timer = (a: Set<Function>) => (_ms: number, f: Function) => {
     a.add(f)
     return { cancel() { a.delete(f) } }
   }
   const engine: any = {
-    clock: { now: async () => 5000, every: timer(w.every), after: timer(w.after) },
+    clock: { now: async () => w.now, every: timer(w.every), after: timer(w.after) },
     ui: {
       log: (s: string) => w.logs.push(s), toast: (s: string) => w.messages.push(s),
       invalidate: () => w.draws++, resolve: () => ({ Box:'Box', Button:'Button', Text:'Text', Svg:'Svg', Client:'Client' }),
@@ -35,11 +35,12 @@ function desktop() {
       // Master prompt answers inside its tag; a test that is not about that writes the text alone.
       return r.system === SYSTEM && typeof reply?.text === 'string' && reply.text && !reply.text.includes('<') ? { ...reply, text: '<prompt>' + reply.text + '</prompt>' } : reply
     } },
-    store: { get: async (k:string) => w.store[k], set: async (k:string, v:any) => { w.store[k]=v } },
+    store: { get: async (k:string) => w.store[k] ?? (k === 'master.mode' ? 'standard' : undefined), set: async (k:string, v:any) => { w.store[k]=v } },
     session: { messages: async () => w.history, usage: async () => w.usage },
   }
   const fire = (key:string, args:object = {}) => events[key]!(engine,{surface:'desktop', ...args},()=>null)
-  const press = (press:string) => fire('ui.message',{element:'bar',data:{press}})
+  // The next press comes a second after this one is done: sooner it would be a double click.
+  const press = async (press:string) => { await fire('ui.message',{element:'bar',data:{press}}); w.now += 1000 }
   const start = () => fire('session.start')
   const above = (width=100,hasSurvey=false) => fire('AbovePrompt',{props:{bodyColumns:width,hasSurvey}})
   const beside = () => fire('BesidePrompt',{props:{maxColumns:14,floatColumns:100}})
@@ -161,14 +162,19 @@ test('restarts cancel stale recovery and leave a single live tick', async()=>{
   expect(w.calls.length).toBe(0)
 })
 
-test('a feedback survey and paired timeout still retain a working fallback',async()=>{
-  const {above,beside,fault,start}=desktop()
+test('a feedback survey and repeated paired timeouts never bring the framed bar: the floating one returns',async()=>{
+  const {w,above,beside,fault,start}=desktop()
   try {
     await above()
+    for (let i=0;i<2;i++) { await fault(); for (const retry of w.after) { w.after.delete(retry); retry() } }
     await fault()
     await fault('hooks/side.tsx')
-    expect(Boolean(await above(77,true))).toBe(true)
+    expect(Boolean(await above(77,true))).toBe(false)
     expect(Boolean(await beside())).toBe(false)
+    expect(w.after.size).toBe(1)
+    for (const retry of w.after) { w.after.delete(retry); retry() }
+    expect(Boolean(await above(77,true))).toBe(false)
+    expect(Boolean(await beside())).toBe(true)
   } finally {start()}
 })
 
@@ -198,10 +204,12 @@ test('12 simulated hours: 2880 timer ticks, streaming bursts, survey, compaction
     const floating=await beside()
     if(row) top++
     if(floating) side++
-    if(Boolean(row)===Boolean(floating)) throw new Error('missing or duplicate render at tick '+i)
+    // One fault in hours: the few ticks before the retry show nothing, never the framed bar, and never both.
+    const paused=i%720>=150 && i%720<158
+    if(row || Boolean(floating)===paused) throw new Error('missing or framed render at tick '+i)
     if(i%40===0) await fire('prompt.submit',{origin:{kind:'background'}})
   }
-  expect({top,side,failures}).toEqual({top:32,side:2848,failures:4})
+  expect({top,side,failures}).toEqual({top:0,side:2848,failures:4})
   expect(w.every.size).toBe(1)
   expect(w.after.size).toBe(0)
   expect(w.calls.length).toBe(0)
@@ -292,7 +300,8 @@ test('the original send and a delayed error cannot release a new session lock',a
 
 test('a real command or blank draft never enters either rewrite pipeline',async()=>{
   const {w,press}=desktop()
-  for(const text of ['  ','/compact','/review diff','! fetch','!echo 1','\u200b/clear','/btw question']){
+  // Behind Side chat's /btw stands a draft like any other (flow.test.ts): a command behind it, or nothing, is still left alone.
+  for(const text of ['  ','/compact','/review diff','! fetch','!echo 1','\u200b/clear','/btw /compact','/btw ','/plugins','/plugins install x']){
     w.draft=text
     await press('fix')
     await press('master')
@@ -464,6 +473,7 @@ test('the terminal gets each line of a note or a shown rewrite as an entry of it
     await press()
     expect(w.logs).toEqual(surface === 'terminal' ? ['How a pro would take this:', '1. First.', '2. Second.'] : ['How a pro would take this:\n1. First.\n\n2. Second.'])
     w.logs.length = 0
+    w.now += 1000 // sooner it would be a double click
     w.draft = 'improve page'
     w.answer = async () => ({ ...good, text: '<prompt>Improve this page.\nKeep the logo.</prompt>' })
     engine.prompt.fill = async () => ({ isFilled: false, refusal: 'dialog' })

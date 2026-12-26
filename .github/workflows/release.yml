@@ -21,7 +21,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          version=$(gh api "repos/$GH_REPO/contents/prompt-bar/.claude-plugin/plugin.json?ref=$GITHUB_SHA" -H 'Accept: application/vnd.github.raw+json' --jq .version)
+          manifest=$(gh api "repos/$GH_REPO/contents/prompt-bar/.claude-plugin/plugin.json?ref=$GITHUB_SHA" -H 'Accept: application/vnd.github.raw+json')
+          version=$(jq -r .version <<< "$manifest")
+          # Without this range, an update on a Claude Code that is too old would take the whole bar away.
+          if ! jq -e '.engines["claude-code"] | startswith(">=")' <<< "$manifest" > /dev/null; then
+            echo "::error::plugin.json names no oldest Claude Code under engines"
+            exit 1
+          fi
           if ! [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::version '$version' is not x.y.z"
             exit 1
